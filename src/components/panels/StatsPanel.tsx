@@ -124,9 +124,9 @@ export function StatsPanel({ dense = false }: { dense?: boolean }) {
 
       <div className="panel p-4">
         <h3 className="text-sm">This week</h3>
-        <div className="mt-4 flex h-28 items-end gap-2">
+        <div className="mt-4 flex h-28 items-stretch gap-2">
           {totals.last7.map((d, i) => (
-            <div key={i} className="flex flex-1 flex-col items-center gap-2">
+            <div key={i} className="flex h-full flex-1 flex-col items-center justify-end gap-2">
               <div
                 className="w-full rounded-t-md bg-primary/70 transition-all"
                 style={{ height: `${Math.max(4, (d.v / max7) * 100)}%` }}
