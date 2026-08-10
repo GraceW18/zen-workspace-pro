@@ -1,0 +1,146 @@
+import { useState } from "react";
+import { createFileRoute, Link } from "@tanstack/react-router";
+import { ArrowLeft, Chrome } from "lucide-react";
+import { PAGES, type PageId } from "@/components/pages";
+import { PanelFor } from "@/components/PanelFor";
+import { TimerPanel } from "@/components/panels/TimerPanel";
+import { TasksPanel } from "@/components/panels/TasksPanel";
+import { CalendarPanel } from "@/components/panels/CalendarPanel";
+import { StatsPanel } from "@/components/panels/StatsPanel";
+import { useFocus } from "@/lib/focus-store";
+import { cn } from "@/lib/utils";
+
+export const Route = createFileRoute("/app")({
+  head: () => ({
+    meta: [
+      { title: "Deepwork workspace — full focus dashboard" },
+      {
+        name: "description",
+        content:
+          "The expanded Deepwork web app: pomodoro timer, tagged to-dos, calendar day view, site shield, notes, background ambience and a focus heatmap.",
+      },
+      { property: "og:title", content: "Deepwork workspace — full focus dashboard" },
+      {
+        property: "og:description",
+        content:
+          "Timer, tasks, calendar, shield, notes and analytics in one calm full-screen workspace.",
+      },
+      { property: "og:type", content: "website" },
+      { name: "twitter:card", content: "summary_large_image" },
+    ],
+  }),
+  component: WebApp,
+});
+
+function WebApp() {
+  const [page, setPage] = useState<PageId>("today");
+  const { state } = useFocus();
+  const current = PAGES.find((p) => p.id === page)!;
+
+  return (
+    <div className="relative min-h-screen">
+      {state.background && (
+        <>
+          <img
+            src={state.background}
+            alt=""
+            aria-hidden
+            className="fixed inset-0 -z-20 size-full object-cover"
+          />
+          <div
+            className="fixed inset-0 -z-10 bg-background"
+            style={{ opacity: state.settings.ambientOpacity / 100 }}
+          />
+        </>
+      )}
+
+      <div className="mx-auto flex min-h-screen max-w-[1500px]">
+        <aside className="sticky top-0 hidden h-screen w-[228px] shrink-0 flex-col border-r border-border/70 bg-sidebar/70 px-3 py-5 backdrop-blur md:flex">
+          <Link to="/" className="mb-6 flex items-center gap-2 px-2">
+            <span className="flex size-7 items-center justify-center rounded-md bg-primary text-[0.7rem] font-bold text-primary-foreground">
+              D
+            </span>
+            <span className="text-display text-lg">Deepwork</span>
+          </Link>
+          <nav className="flex flex-1 flex-col gap-0.5">
+            {PAGES.map((p) => (
+              <button
+                key={p.id}
+                onClick={() => setPage(p.id)}
+                className={cn(
+                  "flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-sm transition-colors",
+                  page === p.id
+                    ? "bg-primary/15 text-primary"
+                    : "text-muted-foreground hover:bg-accent hover:text-foreground",
+                )}
+              >
+                <p.icon className="size-4" />
+                {p.label}
+              </button>
+            ))}
+          </nav>
+          <Link
+            to="/extension"
+            className="flex items-center gap-2 rounded-lg border border-border px-2.5 py-2 text-xs text-muted-foreground transition-colors hover:text-foreground"
+          >
+            <Chrome className="size-3.5" /> In-page panel view
+          </Link>
+        </aside>
+
+        <main className="min-w-0 flex-1 px-5 py-6 md:px-8">
+          <div className="mb-6 flex flex-wrap items-end justify-between gap-3">
+            <div>
+              <h1 className="text-3xl">{current.label}</h1>
+              <p className="text-sm text-muted-foreground">{current.blurb}</p>
+            </div>
+            <Link
+              to="/"
+              className="flex items-center gap-1.5 text-xs text-muted-foreground hover:text-foreground"
+            >
+              <ArrowLeft className="size-3.5" /> Home
+            </Link>
+          </div>
+
+          <div className="mb-6 flex gap-1.5 overflow-x-auto scroll-slim pb-1 md:hidden">
+            {PAGES.map((p) => (
+              <button
+                key={p.id}
+                onClick={() => setPage(p.id)}
+                className={cn(
+                  "shrink-0 rounded-full border px-3 py-1.5 text-xs",
+                  page === p.id
+                    ? "border-primary bg-primary/15 text-primary"
+                    : "border-border text-muted-foreground",
+                )}
+              >
+                {p.label}
+              </button>
+            ))}
+          </div>
+
+          {page === "today" ? (
+            <div className="grid gap-5 xl:grid-cols-3">
+              <section className="panel p-6 xl:col-span-1">
+                <TimerPanel />
+              </section>
+              <section className="panel p-6">
+                <h2 className="mb-4 text-xl">Tasks</h2>
+                <TasksPanel />
+              </section>
+              <section className="panel p-6">
+                <CalendarPanel />
+              </section>
+              <section className="xl:col-span-3">
+                <StatsPanel />
+              </section>
+            </div>
+          ) : (
+            <div className="panel p-6 animate-rise">
+              <PanelFor page={page} />
+            </div>
+          )}
+        </main>
+      </div>
+    </div>
+  );
+}
