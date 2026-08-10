@@ -1,0 +1,23 @@
+{
+  "manifest_version": 3,
+  "name": "Deepwork — focus layer",
+  "version": "1.0.0",
+  "description": "Pomodoro, site shield, tagged tasks, calendar, notes and focus analytics in one in-page panel.",
+  "permissions": ["storage", "tabs", "declarativeNetRequest", "alarms"],
+  "host_permissions": ["<all_urls>"],
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "Deepwork"
+  },
+  "background": {
+    "service_worker": "background.js"
+  },
+  "content_scripts": [
+    {
+      "matches": ["<all_urls>"],
+      "js": ["content.js"],
+      "css": ["content.css"],
+      "run_at": "document_idle"
+    }
+  ]
+}
