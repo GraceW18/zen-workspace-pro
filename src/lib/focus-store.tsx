@@ -73,7 +73,7 @@ type State = {
   completedRounds: number;
 };
 
-const STORAGE_KEY = "deepwork.state.v1";
+const STORAGE_KEY = "zhuoton.state.v1";
 
 function iso(d: Date) {
   return d.toISOString();

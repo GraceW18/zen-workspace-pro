@@ -8,17 +8,17 @@ import { cn } from "@/lib/utils";
 export const Route = createFileRoute("/extension")({
   head: () => ({
     meta: [
-      { title: "Deepwork in-page panel — extension view" },
+      { title: "Zhuoton in-page panel — extension view" },
       {
         name: "description",
         content:
-          "See the Deepwork Chrome extension panel running on a third-party site: pomodoro timer, tasks, calendar, shield, notes and stats without leaving the page.",
+          "See the Zhuoton Chrome extension panel running on a third-party site: pomodoro timer, tasks, calendar, shield, notes and stats without leaving the page.",
       },
-      { property: "og:title", content: "Deepwork in-page panel — extension view" },
+      { property: "og:title", content: "Zhuoton in-page panel — extension view" },
       {
         property: "og:description",
         content:
-          "The Deepwork side panel overlaid on any website: timer, tasks, calendar, blocking, notes and activity.",
+          "The Zhuoton side panel overlaid on any website: timer, tasks, calendar, blocking, notes and activity.",
       },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },

@@ -1,13 +1,13 @@
 {
   "manifest_version": 3,
-  "name": "Deepwork — focus layer",
+  "name": "Zhuoton — focus layer",
   "version": "1.0.0",
   "description": "Pomodoro, site shield, tagged tasks, calendar, notes and focus analytics in one in-page panel.",
   "permissions": ["storage", "tabs", "declarativeNetRequest", "alarms"],
   "host_permissions": ["<all_urls>"],
   "action": {
     "default_popup": "popup.html",
-    "default_title": "Deepwork"
+    "default_title": "Zhuoton"
   },
   "background": {
     "service_worker": "background.js"
@@ -16,13 +16,13 @@
     {
       "matches": ["<all_urls>"],
       "js": ["content.js"],
-      "css": ["content.css"],
       "run_at": "document_idle"
     }
   ],
   "web_accessible_resources": [
     {
       "resources": ["blocked.html"],
+      "resources": ["blocked.html", "blocked-render.js"],
       "matches": ["<all_urls>"]
     }
   ]

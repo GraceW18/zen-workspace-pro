@@ -1,3 +1,4 @@
+import React from "react";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import {
   CalendarDays,
@@ -13,19 +14,19 @@ import {
   Timer,
   TrendingUp,
 } from "lucide-react";
-import { ZhoutonLogo } from "@/components/ZhoutonLogo";
+import { ZhuotonLogo } from "@/components/ZhuotonLogo";
 import heroShot from "@/assets/bg-dunes.jpg";
 
 export const Route = createFileRoute("/")({
   head: () => ({
     meta: [
-      { title: "Zhouton - Brew Your Focus" },
+      { title: "Zhuoton - Brew Your Focus" },
       {
         name: "description",
         content:
           "A Chrome extension and web workspace with a tunable pomodoro timer, site blocker, tagged to-dos, Google Calendar, notes synced to Obsidian or Notion, and a focus heatmap.",
       },
-      { property: "og:title", content: "Zhouton — the focus layer for your browser" },
+      { property: "og:title", content: "Zhuoton — the focus layer for your browser" },
       {
         property: "og:description",
         content:
@@ -80,7 +81,7 @@ const PRICING = [
 function Landing() {
   const [showCmd, setShowCmd] = React.useState(false);
   const download = () => {
-    fetch("/zhouton-extension.zip")
+    fetch("/zhuoton-extension.zip")
       .then((res) => {
         if (!res.ok) throw new Error(`Download failed: ${res.status}`);
         return res.blob();
@@ -88,7 +89,7 @@ function Landing() {
       .then((blob) => {
         const a = document.createElement("a");
         a.href = URL.createObjectURL(blob);
-        a.download = "zhouton-extension.zip";
+        a.download = "zhuoton-extension.zip";
         a.click();
         URL.revokeObjectURL(a.href);
       })
@@ -100,8 +101,8 @@ function Landing() {
       <header className="sticky top-0 z-30 border-b border-border/60 bg-background/80 backdrop-blur">
         <div className="mx-auto flex max-w-6xl items-center justify-between px-6 py-3.5">
           <div className="flex items-center gap-2">
-            <SokenLogo size={28} />
-            <span className="text-display text-lg">Sōken</span>
+            <ZhuotonLogo size={28} />
+            <span className="text-display text-lg">Zhuoton</span>
           </div>
           <nav className="flex items-center gap-2 text-sm">
             <Link
@@ -275,14 +276,14 @@ function Landing() {
             onClick={download}
             className="mt-5 flex items-center gap-2 rounded-full bg-primary px-5 py-2.5 text-sm font-semibold text-primary-foreground"
           >
-            <Download className="size-4" /> Download zhouton-extension.zip
+            <Download className="size-4" /> Download zhuoton-extension.zip
           </button>
         </div>
       </section>
 
       <footer className="border-t border-border/60 py-8">
         <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3 px-6 text-xs text-muted-foreground">
-          <span>Zhouton — local-first focus for the open web.</span>
+          <span>Zhuoton — local-first focus for the open web.</span>
           <div className="flex gap-4">
             <Link to="/extension" className="hover:text-foreground">
               Extension view

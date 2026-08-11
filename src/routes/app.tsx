@@ -9,19 +9,19 @@ import { CalendarPanel } from "@/components/panels/CalendarPanel";
 import { StatsPanel } from "@/components/panels/StatsPanel";
 import { useFocus } from "@/lib/focus-store";
 import { cn } from "@/lib/utils";
-import { ZhoutonLogo } from "@/components/ZhoutonLogo";
+import { ZhuotonLogo } from "@/components/ZhuotonLogo";
 import { CommandPalette } from "@/components/CommandPalette";
 
 export const Route = createFileRoute("/app")({
   head: () => ({
     meta: [
-      { title: "Zhouton workspace — full focus dashboard" },
+      { title: "Zhuoton workspace — full focus dashboard" },
       {
         name: "description",
         content:
-          "The expanded Zhouton web app: pomodoro timer, tagged to-dos, calendar day view, site shield, notes, background ambience and a focus heatmap.",
+          "The expanded Zhuoton web app: pomodoro timer, tagged to-dos, calendar day view, site shield, notes, background ambience and a focus heatmap.",
       },
-      { property: "og:title", content: "Zhouton workspace — full focus dashboard" },
+      { property: "og:title", content: "Zhuoton workspace — full focus dashboard" },
       {
         property: "og:description",
         content:
@@ -60,9 +60,9 @@ function WebApp() {
         <aside className="sticky top-0 hidden h-screen w-[228px] shrink-0 flex-col border-r border-border/70 bg-sidebar/70 px-3 py-5 backdrop-blur md:flex">
           <Link to="/" className="mb-6 flex items-center gap-2 px-2">
             <span className="flex size-7 items-center justify-center rounded-md bg-primary text-[0.7rem] font-bold text-primary-foreground">
-              D
+              ZhuotonLogo
             </span>
-            <span className="text-display text-lg">Zhouton</span>
+            <span className="text-display text-lg">Zhuoton</span>
           </Link>
           <nav className="flex flex-1 flex-col gap-0.5">
             {PAGES.map((p) => (

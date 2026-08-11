@@ -1,4 +1,4 @@
-const APP_ORIGIN = "https://deepwork.lovable.app";
+const APP_ORIGIN = "https://zhuoton.app";
 const timeEl = document.getElementById("time");
 const modeEl = document.getElementById("mode");
 const toggle = document.getElementById("toggle");

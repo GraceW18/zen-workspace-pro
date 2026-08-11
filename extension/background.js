@@ -1,4 +1,4 @@
-// Deepwork background service worker (MV3).
+// Zhuoton background service worker (MV3).
 // Owns the pomodoro clock and the site shield so both survive tab changes.
 
 const DEFAULTS = {
@@ -60,16 +60,16 @@ async function startTimer(mode) {
   const m = mode || state.mode;
   const endsAt = Date.now() + minutesFor(state, m) * 60_000;
   await setState({ mode: m, running: true, endsAt });
-  chrome.alarms.create("deepwork-interval", { when: endsAt });
+  chrome.alarms.create("zhuoton-interval", { when: endsAt });
 }
 
 async function stopTimer() {
-  chrome.alarms.clear("deepwork-interval");
+  chrome.alarms.clear("zhuoton-interval");
   await setState({ running: false, endsAt: null });
 }
 
 chrome.alarms.onAlarm.addListener(async (alarm) => {
-  if (alarm.name !== "deepwork-interval") return;
+  if (alarm.name !== "zhuoton-interval") return;
   const state = await getState();
   if (state.mode === "focus") {
     const key = new Date().toISOString().slice(0, 10);
@@ -84,7 +84,7 @@ chrome.alarms.onAlarm.addListener(async (alarm) => {
   chrome.notifications?.create?.({
     type: "basic",
     iconUrl: "icon.png",
-    title: "Deepwork",
+    title: "Zhuoton",
     message: "Interval finished.",
   });
 });

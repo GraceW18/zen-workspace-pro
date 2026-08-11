@@ -78,11 +78,11 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
     meta: [
       { charSet: "utf-8" },
       { name: "viewport", content: "width=device-width, initial-scale=1" },
-      { title: "Deepwork — focus companion for Chrome" },
+      { title: "Zhuoton — focus companion for Chrome" },
       {
         name: "description",
         content:
-          "Deepwork is a Chrome extension and web app: pomodoro timer, site blocking, tagged tasks, calendar, notes and focus analytics.",
+          "Zhuoton is a Chrome extension and web app: pomodoro timer, site blocking, tagged tasks, calendar, notes and focus analytics.",
       },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },
