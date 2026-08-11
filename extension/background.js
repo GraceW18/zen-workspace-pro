@@ -17,8 +17,12 @@ const DEFAULTS = {
 };
 
 async function getState() {
-  const { state } = await chrome.storage.local.get(["timerState", "appState"]);
-  return { ...DEFAULTS, ...(result.timerState ?? {}), ...(result.appState ?? {}) };
+  const got = await chrome.storage.local.get(["timerState", "appState"]);
+  return {
+    ...DEFAULTS,
+    ...(got.timerState ?? {}),
+    ...(got.appState ?? {}),
+  };
 }
 
 async function setState(patch) {
@@ -35,6 +39,7 @@ async function setState(patch) {
   }
   await chrome.storage.local.set({ timerState, appState });
   await syncShield(next);
+  await broadcastState(next);
   return next;
 }
 
@@ -42,6 +47,31 @@ function minutesFor(state, mode) {
   if (mode === "focus") return state.focusMinutes;
   if (mode === "short") return state.shortMinutes;
   return state.longMinutes;
+}
+
+// extension/background.js, lines 56-83 (NEW)
+async function broadcastState(state) {
+  try {
+    const extId = chrome.runtime.id;
+    const targets = await chrome.tabs.query({
+      url: ["https://zhuoton.app/*", "http://localhost/*"],
+    });
+    for (const tab of targets) {
+      if (!tab.id) continue;
+      try {
+        await chrome.tabs.sendMessage(tab.id, {
+          type: "STATE_CHANGED",
+          state,
+          source: "zhuoton-extension",
+          extId,
+        });
+      } catch {
+        // tab has no listener (different webapp surface) — ignore
+      }
+    }
+  } catch {
+    // tabs API not available (e.g. service worker startup race) — ignore
+  }
 }
 
 async function syncShield(state) {
@@ -112,6 +142,7 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
     else if (msg.type === "START") sendResponse(await startTimer(msg.mode));
     else if (msg.type === "STOP") sendResponse(await stopTimer());
     else if (msg.type === "PATCH") sendResponse(await setState(msg.patch));
+    else if (msg.type === "GET_EXTENSION_ID") sendResponse(chrome.runtime.id);
     else sendResponse(null);
   })();
   return true;

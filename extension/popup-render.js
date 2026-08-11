@@ -56,7 +56,7 @@ function render() {
   modeEl.textContent = state.mode;
   toggle.textContent = state.running ? "Pause" : "Start focus";
   // terra color during break
-  toggle.style.background = state.mode !== "focus" ? "${COLORS.terra}" : "${COLORS.primary}";
+  toggle.style.background = state.mode !== "focus" ? COLORS.terra : COLORS.primary;
 }
 async function refresh() {
   state = await chrome.runtime.sendMessage({ type: "GET_STATE" });
@@ -67,4 +67,10 @@ toggle.addEventListener("click", async () => {
   render();
 });
 setInterval(render, 1000);
+chrome.storage.onChanged.addListener((changes, area) => {
+  if (area !== "local") return;
+  if (changes.timerState || changes.appState) {
+    refresh();
+  }
+});
 refresh();

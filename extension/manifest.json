@@ -17,13 +17,21 @@
       "matches": ["<all_urls>"],
       "js": ["content.js"],
       "run_at": "document_idle"
+    },
+    {
+      "matches": ["https://zhuoton.app/*", "http://localhost/*"],
+      "js": ["webapp-bridge.js"],
+      "run_at": "document_start",
+      "world": "ISOLATED"
     }
   ],
   "web_accessible_resources": [
     {
-      "resources": ["blocked.html"],
       "resources": ["blocked.html", "blocked-render.js"],
       "matches": ["<all_urls>"]
     }
-  ]
+  ],
+  "externally_connectable": {
+    "matches": ["https://zhuoton.app/*", "http://localhost:*/*"]
+  }
 }

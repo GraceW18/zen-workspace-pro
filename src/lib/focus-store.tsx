@@ -19,6 +19,13 @@ import {
   type TimerState,
 } from "./timer-store";
 
+import {
+  readAppState,
+  writeAppState,
+  subscribeToAppState,
+  hydrateAppState,
+} from "./app-store";
+
 export type { TimerMode } from  "./timer-store";
 
 export type Todo = {
@@ -266,25 +273,28 @@ export function FocusProvider({ children }: { children: ReactNode }) {
   const sessionStartRef = useRef<number | null>(null);
 
   useEffect(() => {
-    try {
-      const raw = localStorage.getItem(APP_STORAGE_KEY);
-      if (raw) {
-        const parsed = JSON.parse(raw) as Partial<AppState>;
-        setAppState((s) => ({ ...s, ...parsed, settings: { ...s.settings, ...parsed.settings }, }));
+    let cancelled = false;
+    (async () => {
+      const stored = await readAppState();
+      if (cancelled) return;
+      if (stored) {
+        const merged = hydrateAppState(stored);
+        setAppState((s) => ({
+          ...s,
+          ...merged,
+          settings: { ...s.settings, ...merged.settings },
+        }));
       }
-    } catch {
-      /* ignore corrupt storage */
-    }
-    setAppHydrated(true);
+      setAppHydrated(true);
+    })();
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   useEffect(() => {
     if (!appHydrated) return;
-    try {
-      localStorage.setItem(APP_STORAGE_KEY, JSON.stringify(appState));
-    } catch {
-      /* quota — background images can be large */
-    }
+    void writeAppState(appState);
   }, [appState, appHydrated]);
 
   useEffect(() => {
@@ -300,6 +310,20 @@ export function FocusProvider({ children }: { children: ReactNode }) {
     const unsub = subscribeToTimerState((ts) => {
       setTimerStateLocal(ts);
       setRemaining(computeRemaining(ts));
+    });
+    return unsub;
+  }, []);
+
+  useEffect(() => {
+    const unsub = subscribeToAppState((next) => {
+      setAppState((s) => {
+        const merged = hydrateAppState(next);
+        return {
+          ...s,
+          ...merged,
+          settings: { ...s.settings, ...merged.settings },
+        };
+      });
     });
     return unsub;
   }, []);
