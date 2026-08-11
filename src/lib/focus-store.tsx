@@ -9,7 +9,24 @@ import {
   type ReactNode,
 } from "react";
 
-export type TimerMode = "focus" | "short" | "long";
+import {
+  readTimerState,
+  writeTimerState,
+  computeRemaining,
+  totalSecondsForMode,
+  subscribeToTimerState,
+  TIMER_DEFAULTS,
+  type TimerState,
+} from "./timer-store";
+import {
+  readAppState,
+  writeAppState,
+  subscribeToAppState,
+  hydrateAppState,
+  logStorageDiagnostic,
+} from "./app-store";
+
+export type { TimerMode } from  "./timer-store";
 
 export type Todo = {
   id: string;
@@ -61,7 +78,7 @@ export type Integrations = {
   vault: { connected: boolean; provider: "obsidian" | "notion"; target?: string };
 };
 
-type State = {
+type AppState = {
   settings: Settings;
   todos: Todo[];
   blocked: BlockedSite[];
@@ -70,12 +87,20 @@ type State = {
   history: Record<string, number>; // yyyy-mm-dd -> focus minutes
   background: string | null;
   integrations: Integrations;
-  completedRounds: number;
 };
 
-const STORAGE_KEY = "zhuoton.state.v1";
+type State = AppState & {
+  completedRounds: number;
+}
 
-function iso(d: Date) {
+// FEATURE #2 — persistence is now in src/lib/app-store.ts. The key
+// "appState" lives in chrome.storage.local when the extension is reachable
+// (audit P0 #4, PRD §14.2), with a localStorage fallback for non-extension
+// web contexts. The constant below is kept only so the rest of this file
+// compiles while we migrate; new code should import from app-store.ts.
+const APP_STORAGE_KEY = "zhuoton.app.v1";
+
+export function iso(d: Date) {
   return d.toISOString();
 }
 export function dayKey(d: Date) {
@@ -106,7 +131,7 @@ function seedHistory(): Record<string, number> {
   return out;
 }
 
-const initialState: State = {
+const initialAppState: AppState = {
   settings: {
     focusMinutes: 25,
     shortMinutes: 5,
@@ -208,25 +233,24 @@ const initialState: State = {
     google: { connected: false },
     vault: { connected: false, provider: "obsidian" },
   },
-  completedRounds: 0,
 };
 
 type Ctx = {
   state: State;
   // timer
-  mode: TimerMode;
+  mode: TimerState["mode"];
   running: boolean;
   remaining: number;
   totalForMode: number;
-  start: () => void;
-  pause: () => void;
-  reset: () => void;
-  skip: () => void;
-  setMode: (m: TimerMode) => void;
+  start: () => Promise<void>;
+  pause: () => Promise<void>;
+  reset: () => Promise<void>;
+  skip: () => Promise<void>;
+  setMode: (m: TimerState["mode"]) =>Promise<void>;
   activeTaskId: string | null;
   setActiveTaskId: (id: string | null) => void;
   // mutations
-  update: (fn: (s: State) => State) => void;
+  update: (fn: (s: AppState) => AppState) => void;
   setSettings: (p: Partial<Settings>) => void;
   addTodo: (title: string, tags: string[], estimate: number) => void;
   toggleTodo: (id: string) => void;
@@ -246,133 +270,281 @@ const FocusContext = createContext<Ctx | null>(null);
 const uid = () => Math.random().toString(36).slice(2, 10);
 
 export function FocusProvider({ children }: { children: ReactNode }) {
-  const [state, setState] = useState<State>(initialState);
-  const [hydrated, setHydrated] = useState(false);
-  const [mode, setModeRaw] = useState<TimerMode>("focus");
-  const [running, setRunning] = useState(false);
-  const [remaining, setRemaining] = useState(initialState.settings.focusMinutes * 60);
+  const [appState, setAppState] = useState<AppState>(initialAppState);
+  const [appHydrated, setAppHydrated] = useState(false);
+  const [timerState, setTimerStateLocal] = useState<TimerState>(TIMER_DEFAULTS);
+  const [remaining, setRemaining] = useState<number>(TIMER_DEFAULTS.focusMinutes * 60);
   const [activeTaskId, setActiveTaskId] = useState<string | null>("t1");
-  const accrued = useRef(0);
+  const sessionStartRef = useRef<number | null>(null);
 
+  // FEATURE #2 — hydrate from chrome.storage.local (or localStorage
+  // fallback). The extension's background.js writes here too, so this
+  // is how a focus session completed in the popup shows up in the
+  // webapp's heatmap.
   useEffect(() => {
-    try {
-      const raw = localStorage.getItem(STORAGE_KEY);
-      if (raw) {
-        const parsed = JSON.parse(raw) as Partial<State>;
-        setState((s) => ({ ...s, ...parsed, settings: { ...s.settings, ...parsed.settings } }));
-        if (parsed.settings?.focusMinutes) setRemaining(parsed.settings.focusMinutes * 60);
+    let cancelled = false;
+    (async () => {
+      logStorageDiagnostic();
+      const stored = await readAppState();
+      if (cancelled) return;
+      if (stored) {
+        const merged = hydrateAppState(stored);
+        setAppState((s) => ({
+          ...s,
+          ...merged,
+          settings: { ...s.settings, ...merged.settings },
+        }));
       }
-    } catch {
-      /* ignore corrupt storage */
-    }
-    setHydrated(true);
+      setAppHydrated(true);
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  // FEATURE #2 — persist to chrome.storage.local. The chrome.storage
+  // .onChanged listener below makes this round-trip: writes here fire
+  // for the extension's popup, the in-page panel, and any other webapp
+  // tab (via the webapp-bridge.js content script).
+  useEffect(() => {
+    if (!appHydrated) return;
+    // Fire-and-forget; writeAppState handles its own errors (quota, etc).
+    void writeAppState(appState);
+  }, [appState, appHydrated]);
+
+  // FEATURE #2 — cross-surface subscription. When ANY writer (extension
+  // popup, extension background, another webapp tab) updates appState,
+  // we re-hydrate. This is what closes the loop for the activity heatmap.
+  useEffect(() => {
+    const unsub = subscribeToAppState((next) => {
+      setAppState((s) => {
+        // Don't clobber local in-flight writes. If a write we made
+        // ourselves is echoed back via onChanged, it's the same object
+        // and a no-op via shallow equality; if it's a write from
+        // somewhere else (the extension), we adopt the new values.
+        const merged = hydrateAppState(next);
+        return {
+          ...s,
+          ...merged,
+          settings: { ...s.settings, ...merged.settings },
+        };
+      });
+    });
+    return unsub;
   }, []);
 
   useEffect(() => {
-    if (!hydrated) return;
-    try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
-    } catch {
-      /* quota — background images can be large */
-    }
-  }, [state, hydrated]);
+    readTimerState().then((ts) => {
+      setTimerStateLocal(ts);
+      setRemaining(computeRemaining(ts));
+      if (ts.running) {
+        sessionStartRef.current = Date.now() - (
+          ts.focusMinutes * 60_000 - (ts.endsAt ? ts.endsAt - Date.now() : 0)
+        );
+      }
+    });
+    const unsub = subscribeToTimerState((ts) => {
+      setTimerStateLocal(ts);
+      setRemaining(computeRemaining(ts));
+    });
+    return unsub;
+  }, []);
 
-  const minutesFor = useCallback(
-    (m: TimerMode) =>
-      m === "focus"
-        ? state.settings.focusMinutes
-        : m === "short"
-          ? state.settings.shortMinutes
-          : state.settings.longMinutes,
-    [state.settings],
-  );
+  // ── Countdown tick (reads endsAt, doesn't trust setInterval drift) ─────────
+  useEffect(() => {
+    if (!timerState.running) return;
+    const id = window.setInterval(() => {
+      const r = computeRemaining(timerState);
+      setRemaining(r);
+      if (r <= 0) {
+        window.setTimeout(() => advance(), 0);
+      }
+    }, 500);
+    return () => window.clearInterval(id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [timerState.running, timerState.endsAt]);
 
-  const totalForMode = minutesFor(mode) * 60;
-
+  // Log focus minutes to heatmap
   const logMinutes = useCallback((mins: number) => {
     if (mins <= 0) return;
     const key = dayKey(new Date());
-    setState((s) => ({ ...s, history: { ...s.history, [key]: (s.history[key] ?? 0) + mins } }));
+    setAppState((s) => ({ ...s, history: { ...s.history, [key]: (s.history[key] ?? 0) + mins }, }));
   }, []);
 
-  const advance = useCallback(() => {
-    setRunning(false);
-    if (mode === "focus") {
-      logMinutes(Math.round(accrued.current / 60));
-      accrued.current = 0;
-      const rounds = state.completedRounds + 1;
-      setState((s) => ({ ...s, completedRounds: rounds }));
-      const next: TimerMode = rounds % state.settings.roundsBeforeLong === 0 ? "long" : "short";
-      setModeRaw(next);
-      setRemaining(minutesFor(next) * 60);
-      if (state.settings.autoStartNext) setRunning(true);
-    } else {
-      setModeRaw("focus");
-      setRemaining(minutesFor("focus") * 60);
-      if (state.settings.autoStartNext) setRunning(true);
-    }
-  }, [mode, state.completedRounds, state.settings, minutesFor, logMinutes]);
+  const advance = useCallback(async () => {
+    const ts = await readTimerState();
 
-  useEffect(() => {
-    if (!running) return;
-    const id = window.setInterval(() => {
-      setRemaining((r) => {
-        if (mode === "focus") accrued.current += 1;
-        if (r <= 1) {
-          window.setTimeout(advance, 0);
-          return 0;
-        }
-        return r - 1;
+    if (ts.mode === "focus") {
+      logMinutes(ts.focusMinutes);
+      sessionStartRef.current = null;
+
+      const completedRounds = ts.completedRounds + 1;
+      const next: TimerState["mode"] =
+        completedRounds % ts.roundsBeforeLong === 0 ? "long" : "short";
+
+      const nextState = await writeTimerState({
+        mode: next,
+        running: false,
+        endsAt: null,
+        pausedRemaining: null,
+        completedRounds,
       });
-    }, 1000);
-    return () => window.clearInterval(id);
-  }, [running, mode, advance]);
 
-  const setMode = useCallback(
-    (m: TimerMode) => {
-      if (mode === "focus" && accrued.current > 0) {
-        logMinutes(Math.round(accrued.current / 60));
-        accrued.current = 0;
+      setTimerStateLocal(nextState);
+      setRemaining(computeRemaining(nextState));
+
+      if (appState.settings.autoStartNext) {
+        const breakMins =
+          next === "long" ? ts.longMinutes : ts.shortMinutes;
+
+        const endsAt = Date.now() + breakMins * 60_000;
+
+        const running = await writeTimerState({
+          running: true,
+          endsAt,
+          pausedRemaining: null,
+        });
+
+        setTimerStateLocal(running);
+        setRemaining(computeRemaining(running));
       }
-      setModeRaw(m);
-      setRunning(false);
-      setRemaining(minutesFor(m) * 60);
-    },
-    [mode, minutesFor, logMinutes],
-  );
+    } else {
+      // Break is finished → return to focus
+      const nextState = await writeTimerState({
+        mode: "focus",
+        running: false,
+        endsAt: null,
+        pausedRemaining: null,
+      });
+
+      setTimerStateLocal(nextState);
+      setRemaining(computeRemaining(nextState));
+
+      if (appState.settings.autoStartNext) {
+        const endsAt = Date.now() + ts.focusMinutes * 60_000;
+
+        const running = await writeTimerState({
+          running: true,
+          endsAt,
+          pausedRemaining: null,
+        });
+
+        setTimerStateLocal(running);
+        setRemaining(computeRemaining(running));
+        sessionStartRef.current = Date.now();
+      }
+    }
+  }, [appState.settings.autoStartNext, logMinutes]);
+
+    // Merged state for consumers
+    const state: State = useMemo(
+      () => ({ ...appState, completedRounds: timerState.completedRounds }),
+      [appState, timerState.completedRounds],
+    );
+
+    const totalForMode = totalSecondsForMode({
+      ...timerState,
+      focusMinutes: appState.settings.focusMinutes,
+      shortMinutes: appState.settings.shortMinutes,
+      longMinutes: appState.settings.longMinutes,
+    });
 
   const value: Ctx = useMemo(
     () => ({
       state,
-      mode,
-      running,
+      mode: timerState.mode,
+      running: timerState.running,
       remaining,
       totalForMode,
       activeTaskId,
       setActiveTaskId,
-      start: () => setRunning(true),
-      pause: () => {
-        setRunning(false);
-        if (mode === "focus") {
-          logMinutes(Math.round(accrued.current / 60));
-          accrued.current = 0;
+
+      start: async () => {
+        const mins = timerState.mode === "focus"
+          ? appState.settings.focusMinutes : timerState.mode === "short" ? appState.settings.shortMinutes : appState.settings.longMinutes;
+        const durationMs = timerState.pausedRemaining ?? mins * 60_000;
+        const endsAt = Date.now() + durationMs;
+        const next = await writeTimerState({
+          running: true,
+          endsAt,
+          pausedRemaining: null,
+          focusMinutes: appState.settings.focusMinutes,
+          shortMinutes: appState.settings.shortMinutes,
+          longMinutes: appState.settings.longMinutes,
+          roundsBeforeLong: appState.settings.roundsBeforeLong,
+        });
+        setTimerStateLocal(next);
+        if (timerState.mode === "focus") {
+          sessionStartRef.current = Date.now();
         }
       },
-      reset: () => {
-        setRunning(false);
-        accrued.current = 0;
-        setRemaining(minutesFor(mode) * 60);
+      pause: async () => {
+        const pausedRemaining = timerState.endsAt
+          ? Math.max(0, timerState.endsAt - Date.now())
+          : null;
+        // Log partial focus minutes on pause
+        if (timerState.mode === "focus" && sessionStartRef.current !== null) {
+          const elapsed = Math.round((Date.now() - sessionStartRef.current) / 60_000);
+          logMinutes(elapsed);
+          sessionStartRef.current = null;
+        }
+        const next = await writeTimerState({
+          running: false,
+          endsAt: null,
+          pausedRemaining,
+        });
+        setTimerStateLocal(next);
       },
-      skip: advance,
-      setMode,
-      update: (fn) => setState(fn),
+      reset: async () => {
+        if (timerState.mode === "focus" && sessionStartRef.current !== null) {
+          const elapsed = Math.round((Date.now() - sessionStartRef.current) / 60_000);
+          logMinutes(elapsed);
+          sessionStartRef.current = null;
+        }
+        const next = await writeTimerState({
+          running: false,
+          endsAt: null,
+          pausedRemaining: null,
+        });
+        setTimerStateLocal(next);
+        setRemaining(totalSecondsForMode({
+          ...next,
+          focusMinutes: appState.settings.focusMinutes,
+          shortMinutes: appState.settings.shortMinutes,
+          longMinutes: appState.settings.longMinutes,
+        }));
+      },
+      skip: async () => {
+        await advance();
+      },
+      setMode: async (m) => {
+        if (timerState.mode === "focus" && sessionStartRef.current !== null) {
+          const elapsed = Math.round((Date.now() - sessionStartRef.current) / 60_000);
+          logMinutes(elapsed);
+          sessionStartRef.current = null;
+        }
+        const next = await writeTimerState({
+          mode: m,
+          running: false,
+          endsAt: null,
+          pausedRemaining: null,
+        });
+        setTimerStateLocal(next);
+        setRemaining(totalSecondsForMode({
+          ...next,
+          focusMinutes: appState.settings.focusMinutes,
+          shortMinutes: appState.settings.shortMinutes,
+          longMinutes: appState.settings.longMinutes,
+        }));
+      },
+      update: (fn) => setAppState(fn),
       setSettings: (p) =>
-        setState((s) => {
+        setAppState((s) => {
           const settings = { ...s.settings, ...p };
           return { ...s, settings };
         }),
       addTodo: (title, tags, estimate) =>
-        setState((s) => ({
+        setAppState((s) => ({
           ...s,
           todos: [
             {
@@ -382,49 +554,59 @@ export function FocusProvider({ children }: { children: ReactNode }) {
               estimate,
               done: false,
               createdAt: iso(new Date()),
-              source: "local",
+              source: "local" as const,
             },
             ...s.todos,
           ],
         })),
       toggleTodo: (id) =>
-        setState((s) => ({
+        setAppState((s) => ({
           ...s,
           todos: s.todos.map((t) => (t.id === id ? { ...t, done: !t.done } : t)),
         })),
-      removeTodo: (id) => setState((s) => ({ ...s, todos: s.todos.filter((t) => t.id !== id) })),
+      removeTodo: (id) =>
+        setAppState((s) => ({ ...s, todos: s.todos.filter((t) => t.id !== id) })),
       addBlocked: (host) =>
-        setState((s) => ({
+        setAppState((s) => ({
           ...s,
           blocked: [{ id: uid(), host, enabled: true, strict: false }, ...s.blocked],
         })),
       toggleBlocked: (id) =>
-        setState((s) => ({
+        setAppState((s) => ({
           ...s,
           blocked: s.blocked.map((b) => (b.id === id ? { ...b, enabled: !b.enabled } : b)),
         })),
       setStrict: (id, strict) =>
-        setState((s) => ({
+        setAppState((s) => ({
           ...s,
           blocked: s.blocked.map((b) => (b.id === id ? { ...b, strict } : b)),
         })),
       removeBlocked: (id) =>
-        setState((s) => ({ ...s, blocked: s.blocked.filter((b) => b.id !== id) })),
+        setAppState((s) => ({ ...s, blocked: s.blocked.filter((b) => b.id !== id) })),
       saveNote: (note) =>
-        setState((s) => ({
+        setAppState((s) => ({
           ...s,
           notes: s.notes.some((n) => n.id === note.id)
             ? s.notes.map((n) => (n.id === note.id ? note : n))
             : [note, ...s.notes],
         })),
-      removeNote: (id) => setState((s) => ({ ...s, notes: s.notes.filter((n) => n.id !== id) })),
-      setBackground: (data) => setState((s) => ({ ...s, background: data })),
+      removeNote: (id) =>
+        setAppState((s) => ({ ...s, notes: s.notes.filter((n) => n.id !== id) })),
+      setBackground: (data) => setAppState((s) => ({ ...s, background: data })),
       setIntegrations: (p) =>
-        setState((s) => ({ ...s, integrations: { ...s.integrations, ...p } })),
+        setAppState((s) => ({ ...s, integrations: { ...s.integrations, ...p } })),
     }),
-    [state, mode, running, remaining, totalForMode, activeTaskId, advance, setMode, minutesFor, logMinutes],
+    [
+      state,
+      timerState,
+      remaining,
+      totalForMode,
+      activeTaskId,
+      appState.settings,
+      advance,
+      logMinutes,
+    ],
   );
-
   return <FocusContext.Provider value={value}>{children}</FocusContext.Provider>;
 }
 

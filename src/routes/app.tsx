@@ -8,6 +8,7 @@ import { TasksPanel } from "@/components/panels/TasksPanel";
 import { CalendarPanel } from "@/components/panels/CalendarPanel";
 import { StatsPanel } from "@/components/panels/StatsPanel";
 import { useFocus } from "@/lib/focus-store";
+import { hasChromeStorage } from "@/lib/app-store";
 import { cn } from "@/lib/utils";
 import { ZhuotonLogo } from "@/components/ZhuotonLogo";
 import { CommandPalette } from "@/components/CommandPalette";
@@ -38,6 +39,12 @@ function WebApp() {
   const [page, setPage] = useState<PageId>("today");
   const { state } = useFocus();
   const current = PAGES.find((p) => p.id === page)!;
+
+  const chromeStorageHere = hasChromeStorage();
+    const extId =
+      typeof chrome !== "undefined" && chrome.runtime && chrome.runtime.id
+        ? chrome.runtime.id
+        : null;
 
   return (
     <div className="relative min-h-screen">
@@ -93,12 +100,51 @@ function WebApp() {
               <h1 className="text-3xl">{current.label}</h1>
               <p className="text-sm text-muted-foreground">{current.blurb}</p>
             </div>
-            <Link
-              to="/"
-              className="flex items-center gap-1.5 text-xs text-muted-foreground hover:text-foreground"
-            >
-              <ArrowLeft className="size-3.5" /> Home
-            </Link>
+            <div className="flex items-center gap-2">
+              {/* FEATURE #2 — extension status pill. Helps debug whether
+                  the bridge to chrome.storage.local is alive on this
+                  origin. Green = live, amber = not loaded, red = not
+                  allowed. */}
+            <div
+                className={cn(
+                  "inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[10px] uppercase tracking-wider",
+                  chromeStorageHere && extId
+                    ? "border-primary/40 bg-primary/10 text-primary"
+                    : chromeStorageHere
+                      ? "border-amber-500/40 bg-amber-500/10 text-amber-300"
+                      : "border-destructive/40 bg-destructive/10 text-destructive",
+                )}
+                title={
+                  chromeStorageHere && extId
+                    ? `Zhuoton extension connected (${extId})`
+                    : chromeStorageHere
+                      ? "chrome.storage is available but the extension context is not — check externally_connectable in manifest.json"
+                      : "chrome.storage is NOT available on this origin — the extension manifest's externally_connectable.matches must include this URL"
+                }
+              >
+                <span
+                  className={cn(
+                    "h-1.5 w-1.5 rounded-full",
+                    chromeStorageHere && extId
+                      ? "bg-primary"
+                      : chromeStorageHere
+                        ? "bg-amber-400"
+                        : "bg-destructive",
+                  )}
+                />
+                {chromeStorageHere && extId
+                  ? "Extension live"
+                  : chromeStorageHere
+                    ? "Storage only"
+                    : "No extension storage"}
+              </div>
+              <Link
+                to="/"
+                className="flex items-center gap-1.5 text-xs text-muted-foreground hover:text-foreground"
+              >
+                <ArrowLeft className="size-3.5" /> Home
+              </Link>
+            </div>
           </div>
 
           <div className="mb-6 flex gap-1.5 overflow-x-auto scroll-slim pb-1 md:hidden">

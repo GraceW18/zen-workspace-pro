@@ -2,35 +2,76 @@
 // Owns the pomodoro clock and the site shield so both survive tab changes.
 
 const DEFAULTS = {
+  mode: "focus",
+  running: false,
+  endsAt: null,
+  pausedRemaining: null,
   focusMinutes: 25,
   shortMinutes: 5,
   longMinutes: 20,
   roundsBeforeLong: 4,
+  completedRounds: 0,
   blockDuringFocusOnly: true,
   blocked: [],
-  mode: "focus",
-  running: false,
-  endsAt: null,
-  completedRounds: 0,
   history: {},
 };
 
 async function getState() {
-  const { state } = await chrome.storage.local.get("state");
-  return { ...DEFAULTS, ...(state || {}) };
+  const got = await chrome.storage.local.get(["timerState", "appState"]);
+  return {
+    ...DEFAULTS,
+    ...(got.timerState ?? {}),
+    ...(got.appState ?? {}),
+  };
 }
 
 async function setState(patch) {
-  const state = { ...(await getState()), ...patch };
-  await chrome.storage.local.set({ state });
-  await syncShield(state);
-  return state;
+  const current = await getState();
+  const next = { ...current, ...patch };
+  // Timer-specific fields go to timerState (shared with web app)
+  const timerFields = ["mode","running","endsAt","pausedRemaining",
+    "focusMinutes","shortMinutes","longMinutes","roundsBeforeLong","completedRounds"];
+  const timerState = {};
+  const appState = {};
+  for (const [k, v] of Object.entries(next)) {
+    if (timerFields.includes(k)) timerState[k] = v;
+    else appState[k] = v;
+  }
+  await chrome.storage.local.set({ timerState, appState });
+  await syncShield(next);
+  await broadcastState(next);
+  return next;
 }
 
 function minutesFor(state, mode) {
   if (mode === "focus") return state.focusMinutes;
   if (mode === "short") return state.shortMinutes;
   return state.longMinutes;
+}
+
+// extension/background.js, lines 56-83 (NEW)
+async function broadcastState(state) {
+  try {
+    const extId = chrome.runtime.id;
+    const targets = await chrome.tabs.query({
+      url: ["https://zhuoton.app/*", "http://localhost/*"],
+    });
+    for (const tab of targets) {
+      if (!tab.id) continue;
+      try {
+        await chrome.tabs.sendMessage(tab.id, {
+          type: "STATE_CHANGED",
+          state,
+          source: "zhuoton-extension",
+          extId,
+        });
+      } catch {
+        // tab has no listener (different webapp surface) — ignore
+      }
+    }
+  } catch {
+    // tabs API not available (e.g. service worker startup race) — ignore
+  }
 }
 
 async function syncShield(state) {
@@ -58,14 +99,20 @@ async function syncShield(state) {
 async function startTimer(mode) {
   const state = await getState();
   const m = mode || state.mode;
-  const endsAt = Date.now() + minutesFor(state, m) * 60_000;
-  await setState({ mode: m, running: true, endsAt });
+  const mins = minutesFor(state, m);
+  // If we have a paused remaining, resume from there; otherwise start fresh
+  const durationMs = state.pausedRemaining ?? (mins * 60_000);
+  const endsAt = Date.now() + durationMs;
   chrome.alarms.create("zhuoton-interval", { when: endsAt });
+  return setState({ mode: m, running: true, endsAt, pausedRemaining: null });
 }
 
 async function stopTimer() {
   chrome.alarms.clear("zhuoton-interval");
-  await setState({ running: false, endsAt: null });
+  const state = await getState();
+  // Store how much was left so resuming works correctly
+  const pausedRemaining = state.endsAt ? Math.max(0, state.endsAt - Date.now()) : null;
+  return setState({ running: false, endsAt: null, pausedRemaining });
 }
 
 chrome.alarms.onAlarm.addListener(async (alarm) => {
@@ -95,6 +142,7 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
     else if (msg.type === "START") sendResponse(await startTimer(msg.mode));
     else if (msg.type === "STOP") sendResponse(await stopTimer());
     else if (msg.type === "PATCH") sendResponse(await setState(msg.patch));
+    else if (msg.type === "GET_EXTENSION_ID") sendResponse(chrome.runtime.id);
     else sendResponse(null);
   })();
   return true;
