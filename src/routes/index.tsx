@@ -4,7 +4,6 @@ import {
   CalendarDays,
   Command,
   Check,
-  Chrome,
   Download,
   ImageIcon,
   ListTodo,
@@ -107,12 +106,6 @@ function Landing() {
           </div>
           <nav className="flex items-center gap-2 text-sm">
             <Link
-              to="/extension"
-              className="hidden rounded-full px-3 py-1.5 text-muted-foreground transition-colors hover:text-foreground sm:block"
-            >
-              Extension view
-            </Link>
-            <Link
               to="/app"
               className="rounded-full bg-primary px-4 py-1.5 font-medium text-primary-foreground"
             >
@@ -145,12 +138,6 @@ function Landing() {
           </p>
           <div className="mt-9 flex flex-wrap items-center justify-center gap-3">
             <Link
-              to="/extension"
-              className="flex items-center gap-2 rounded-full bg-primary px-6 py-3 text-sm font-semibold text-primary-foreground transition-transform hover:scale-[1.02]"
-            >
-              <Chrome className="size-4" /> See it on a live page
-            </Link>
-            <Link
               to="/app"
               className="rounded-full border border-border px-6 py-3 text-sm font-medium transition-colors hover:bg-accent"
             >
@@ -176,11 +163,6 @@ function Landing() {
       <section className="mx-auto max-w-6xl px-6 py-16">
         <div className="grid gap-4 md:grid-cols-2">
           {[
-            {
-              to: "/extension" as const,
-              label: "View one · In-page panel",
-              body: "A 380px glass panel docked over any third-party site. Icon rail switches between timer, tasks, calendar, shield, notes, activity, ambience and integrations without leaving the article.",
-            },
             {
               to: "/app" as const,
               label: "View two · Full workspace",
@@ -286,9 +268,6 @@ function Landing() {
         <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3 px-6 text-xs text-muted-foreground">
           <span>Zhuoton — local-first focus for the open web.</span>
           <div className="flex gap-4">
-            <Link to="/extension" className="hover:text-foreground">
-              Extension view
-            </Link>
             <Link to="/app" className="hover:text-foreground">
               Workspace
             </Link>

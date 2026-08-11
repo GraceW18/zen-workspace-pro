@@ -1,5 +1,4 @@
 import { useState } from "react";
-import { ChevronRight, Minus } from "lucide-react";
 import { EXTENSION_PAGES, type PageId } from "./pages";
 import { PanelFor } from "./PanelFor";
 import { useFocus, fmt } from "@/lib/focus-store";
@@ -8,27 +7,8 @@ import { ZhuotonLogo } from "@/components/ZhuotonLogo";
 
 export function ExtensionPanel({ className }: { className?: string }) {
   const [page, setPage] = useState<PageId>("timer");
-  const [collapsed, setCollapsed] = useState(false);
-  const { state, remaining, running, mode } = useFocus();
+  const { state, mode } = useFocus();
   const current = EXTENSION_PAGES.find((p) => p.id === page)!;
-
-  if (collapsed) {
-    return (
-      <button
-        onClick={() => setCollapsed(false)}
-        className={cn(
-          "glass flex items-center gap-3 rounded-full px-4 py-3 shadow-[var(--shadow-panel)]",
-          className,
-        )}
-      >
-        <span
-          className={cn("size-2 rounded-full bg-primary", running && "animate-breathe")}
-        />
-        <span className="text-display text-lg tabular-nums">{fmt(remaining)}</span>
-        <ChevronRight className="size-4 rotate-180 text-muted-foreground" />
-      </button>
-    );
-  }
 
   return (
     <div
@@ -89,13 +69,6 @@ export function ExtensionPanel({ className }: { className?: string }) {
             >
               {mode}
             </span>
-            <button
-              onClick={() => setCollapsed(true)}
-              className="text-muted-foreground hover:text-foreground"
-              aria-label="Collapse panel"
-            >
-              <Minus className="size-4" />
-            </button>
           </div>
         </header>
         <div className="scroll-slim flex-1 overflow-y-auto px-4 py-4">
