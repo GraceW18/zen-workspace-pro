@@ -2,29 +2,40 @@
 // Owns the pomodoro clock and the site shield so both survive tab changes.
 
 const DEFAULTS = {
+  mode: "focus",
+  running: false,
+  endsAt: null,
+  pausedRemaining: null,
   focusMinutes: 25,
   shortMinutes: 5,
   longMinutes: 20,
   roundsBeforeLong: 4,
+  completedRounds: 0,
   blockDuringFocusOnly: true,
   blocked: [],
-  mode: "focus",
-  running: false,
-  endsAt: null,
-  completedRounds: 0,
   history: {},
 };
 
 async function getState() {
-  const { state } = await chrome.storage.local.get("state");
-  return { ...DEFAULTS, ...(state || {}) };
+  const { state } = await chrome.storage.local.get(["timerState", "appState"]);
+  return { ...DEFAULTS, ...(result.timerState ?? {}), ...(result.appState ?? {}) };
 }
 
 async function setState(patch) {
-  const state = { ...(await getState()), ...patch };
-  await chrome.storage.local.set({ state });
-  await syncShield(state);
-  return state;
+  const current = await getState();
+  const next = { ...current, ...patch };
+  // Timer-specific fields go to timerState (shared with web app)
+  const timerFields = ["mode","running","endsAt","pausedRemaining",
+    "focusMinutes","shortMinutes","longMinutes","roundsBeforeLong","completedRounds"];
+  const timerState = {};
+  const appState = {};
+  for (const [k, v] of Object.entries(next)) {
+    if (timerFields.includes(k)) timerState[k] = v;
+    else appState[k] = v;
+  }
+  await chrome.storage.local.set({ timerState, appState });
+  await syncShield(next);
+  return next;
 }
 
 function minutesFor(state, mode) {
@@ -58,14 +69,20 @@ async function syncShield(state) {
 async function startTimer(mode) {
   const state = await getState();
   const m = mode || state.mode;
-  const endsAt = Date.now() + minutesFor(state, m) * 60_000;
-  await setState({ mode: m, running: true, endsAt });
+  const mins = minutesFor(state, m);
+  // If we have a paused remaining, resume from there; otherwise start fresh
+  const durationMs = state.pausedRemaining ?? (mins * 60_000);
+  const endsAt = Date.now() + durationMs;
   chrome.alarms.create("zhuoton-interval", { when: endsAt });
+  return setState({ mode: m, running: true, endsAt, pausedRemaining: null });
 }
 
 async function stopTimer() {
   chrome.alarms.clear("zhuoton-interval");
-  await setState({ running: false, endsAt: null });
+  const state = await getState();
+  // Store how much was left so resuming works correctly
+  const pausedRemaining = state.endsAt ? Math.max(0, state.endsAt - Date.now()) : null;
+  return setState({ running: false, endsAt: null, pausedRemaining });
 }
 
 chrome.alarms.onAlarm.addListener(async (alarm) => {
