@@ -4,6 +4,7 @@ import { EXTENSION_PAGES, type PageId } from "./pages";
 import { PanelFor } from "./PanelFor";
 import { useFocus, fmt } from "@/lib/focus-store";
 import { cn } from "@/lib/utils";
+import { ZhuotonLogo } from "@/components/ZhuotonLogo";
 
 export function ExtensionPanel({ className }: { className?: string }) {
   const [page, setPage] = useState<PageId>("timer");
@@ -52,9 +53,7 @@ export function ExtensionPanel({ className }: { className?: string }) {
       )}
 
       <nav className="relative z-10 flex w-[52px] shrink-0 flex-col items-center gap-1 border-r border-border/60 bg-sidebar/70 py-3">
-        <span className="mb-2 flex size-7 items-center justify-center rounded-md bg-primary text-[0.7rem] font-bold text-primary-foreground">
-          D
-        </span>
+        <ZhuotonLogo size={28} />
         {EXTENSION_PAGES.map((p) => (
           <button
             key={p.id}

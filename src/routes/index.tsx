@@ -15,6 +15,7 @@ import {
   TrendingUp,
 } from "lucide-react";
 import { ZhuotonLogo } from "@/components/ZhuotonLogo";
+import { CommandPalette } from "@/components/CommandPalette";
 import heroShot from "@/assets/bg-dunes.jpg";
 
 export const Route = createFileRoute("/")({
@@ -155,19 +156,19 @@ function Landing() {
             >
               Open the workspace
             </Link>
+            <button
+              onClick={() => setShowCmd(true)}
+              className="flex items-center gap-2 rounded-full border border-border
+                        px-6 py-3 text-sm font-medium hover:bg-accent"
+            >
+              <Command className="size-4" /> Try ⌘K
+            </button>
           </div>
           <button
             onClick={download}
             className="mx-auto mt-5 flex items-center gap-2 text-xs text-muted-foreground underline-offset-4 hover:text-foreground hover:underline"
           >
             <Download className="size-3.5" /> Download the unpacked MV3 build
-          </button>
-          <button
-            onClick={() => setShowCmd(true)}
-            className="flex items-center gap-2 rounded-full border border-border
-                      px-6 py-3 text-sm font-medium hover:bg-accent"
-          >
-            <Command className="size-4" /> Try ⌘K
           </button>
         </div>
       </section>

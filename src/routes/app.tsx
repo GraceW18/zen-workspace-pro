@@ -59,9 +59,7 @@ function WebApp() {
       <div className="mx-auto flex min-h-screen max-w-[1500px]">
         <aside className="sticky top-0 hidden h-screen w-[228px] shrink-0 flex-col border-r border-border/70 bg-sidebar/70 px-3 py-5 backdrop-blur md:flex">
           <Link to="/" className="mb-6 flex items-center gap-2 px-2">
-            <span className="flex size-7 items-center justify-center rounded-md bg-primary text-[0.7rem] font-bold text-primary-foreground">
-              ZhuotonLogo
-            </span>
+              <ZhuotonLogo size={28} />
             <span className="text-display text-lg">Zhuoton</span>
           </Link>
           <nav className="flex flex-1 flex-col gap-0.5">

@@ -1,20 +1,18 @@
-export function ZhuotonLogo({ size = 28 }: { size?: number }) {
-    return (
-        <svg viewBox="0 0 1034 522" xmlns="http://www.w3.org/2000/svg" width="100%" style="">
-            <rect width="1024" height="512" fill="#2B302A" rx="16" style="fill:rgb(43, 48, 42);stroke:none;color:rgb(11, 11, 11);stroke-width:1px;stroke-linecap:butt;stroke-linejoin:miter;opacity:1;font-family:anthropic-sans, -apple-system, BlinkMacSystemFont, &quot;Segoe UI&quot;, sans-serif;font-size:16px;font-weight:400;text-anchor:start;dominant-baseline:auto"/>
-            <g id="icon" transform="translate(256,256)" style="fill:rgb(0, 0, 0);stroke:none;color:rgb(11, 11, 11);stroke-width:1px;stroke-linecap:butt;stroke-linejoin:miter;opacity:1;font-family:anthropic-sans, -apple-system, BlinkMacSystemFont, &quot;Segoe UI&quot;, sans-serif;font-size:16px;font-weight:400;text-anchor:start;dominant-baseline:auto">
-                <circle cx="88" cy="0" r="58" fill="#8A9A86" style="fill:rgb(138, 154, 134);stroke:none;color:rgb(11, 11, 11);stroke-width:1px;stroke-linecap:butt;stroke-linejoin:miter;opacity:1;font-family:anthropic-sans, -apple-system, BlinkMacSystemFont, &quot;Segoe UI&quot;, sans-serif;font-size:16px;font-weight:400;text-anchor:start;dominant-baseline:auto"/>
-                <circle cx="0" cy="0" r="116" fill="#3D443B" style="fill:rgb(61, 68, 59);stroke:none;color:rgb(11, 11, 11);stroke-width:1px;stroke-linecap:butt;stroke-linejoin:miter;opacity:1;font-family:anthropic-sans, -apple-system, BlinkMacSystemFont, &quot;Segoe UI&quot;, sans-serif;font-size:16px;font-weight:400;text-anchor:start;dominant-baseline:auto"/>
-                <circle cx="0" cy="0" r="86" fill="#2B302A" style="fill:rgb(43, 48, 42);stroke:none;color:rgb(11, 11, 11);stroke-width:1px;stroke-linecap:butt;stroke-linejoin:miter;opacity:1;font-family:anthropic-sans, -apple-system, BlinkMacSystemFont, &quot;Segoe UI&quot;, sans-serif;font-size:16px;font-weight:400;text-anchor:start;dominant-baseline:auto"/>
-                <circle cx="0" cy="0" r="72" fill="#C87A65" style="fill:rgb(200, 122, 101);stroke:none;color:rgb(11, 11, 11);stroke-width:1px;stroke-linecap:butt;stroke-linejoin:miter;opacity:1;font-family:anthropic-sans, -apple-system, BlinkMacSystemFont, &quot;Segoe UI&quot;, sans-serif;font-size:16px;font-weight:400;text-anchor:start;dominant-baseline:auto"/>
-                <circle cx="0" cy="0" r="44" fill="none" stroke="#E6E2DA" stroke-width="7" opacity="0.35" style="fill:none;stroke:rgb(230, 226, 218);color:rgb(11, 11, 11);stroke-width:7px;stroke-linecap:butt;stroke-linejoin:miter;opacity:0.35;font-family:anthropic-sans, -apple-system, BlinkMacSystemFont, &quot;Segoe UI&quot;, sans-serif;font-size:16px;font-weight:400;text-anchor:start;dominant-baseline:auto"/>
-            </g>
-            <g id="wordmark" style="fill:rgb(0, 0, 0);stroke:none;color:rgb(11, 11, 11);stroke-width:1px;stroke-linecap:butt;stroke-linejoin:miter;opacity:1;font-family:anthropic-sans, -apple-system, BlinkMacSystemFont, &quot;Segoe UI&quot;, sans-serif;font-size:16px;font-weight:400;text-anchor:start;dominant-baseline:auto">
-                <text x="530" y="298" font-family="Georgia, 'Times New Roman', serif" font-size="152" font-weight="400" fill="#E6E2DA" letter-spacing="-4" style="fill:rgb(230, 226, 218);stroke:none;color:rgb(11, 11, 11);stroke-width:1px;stroke-linecap:butt;stroke-linejoin:miter;opacity:1;font-family:Georgia, &quot;Times New Roman&quot;, serif;font-size:152px;font-weight:400;text-anchor:start;dominant-baseline:auto">Zhuoton</text>
-            </g>
-            <g id="tagline" style="fill:rgb(0, 0, 0);stroke:none;color:rgb(11, 11, 11);stroke-width:1px;stroke-linecap:butt;stroke-linejoin:miter;opacity:1;font-family:anthropic-sans, -apple-system, BlinkMacSystemFont, &quot;Segoe UI&quot;, sans-serif;font-size:16px;font-weight:400;text-anchor:start;dominant-baseline:auto">
-                <text x="533" y="348" font-family="Helvetica, Arial, sans-serif" font-size="18" font-weight="400" letter-spacing="6" fill="#8A9A86" style="fill:rgb(138, 154, 134);stroke:none;color:rgb(11, 11, 11);stroke-width:1px;stroke-linecap:butt;stroke-linejoin:miter;opacity:1;font-family:Helvetica, Arial, sans-serif;font-size:18px;font-weight:400;text-anchor:start;dominant-baseline:auto">BREW YOUR FOCUS</text>
-            </g>
-        </svg>
-    );
+export function ZhuotonLogo({ size = 32 }: { size?: number }) {
+  return (
+    <svg
+      viewBox="120 120 302 272"
+      xmlns="http://www.w3.org/2000/svg"
+      width={size}
+      height={size}
+    >
+      <g transform="translate(256,256)">
+        <circle cx="88" cy="0" r="58" fill="#8A9A86" />
+        <circle cx="0" cy="0" r="116" fill="#3D443B" />
+        <circle cx="0" cy="0" r="86" fill="#2B302A" />
+        <circle cx="0" cy="0" r="72" fill="#C87A65" />
+        <circle cx="0" cy="0" r="44" fill="none" stroke="#E6E2DA" strokeWidth="7" opacity="0.35" />
+      </g>
+    </svg>
+  );
 }
