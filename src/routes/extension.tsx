@@ -7,7 +7,7 @@ import { cn } from "@/lib/utils";
 
 export const Route = createFileRoute("/extension")({
   validateSearch: (search: Record<string, unknown>) => ({
-    popup: search.popup === "1" || search.popup === true,
+    popup: search['popup'] === "1" || search['popup'] === true,
   }),
   head: () => ({
     meta: [
