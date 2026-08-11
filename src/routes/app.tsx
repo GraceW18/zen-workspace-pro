@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { ArrowLeft, Chrome } from "lucide-react";
+import { ArrowLeft, Chrome, Command } from "lucide-react";
 import { PAGES, type PageId } from "@/components/pages";
 import { PanelFor } from "@/components/PanelFor";
 import { TimerPanel } from "@/components/panels/TimerPanel";
@@ -9,17 +9,19 @@ import { CalendarPanel } from "@/components/panels/CalendarPanel";
 import { StatsPanel } from "@/components/panels/StatsPanel";
 import { useFocus } from "@/lib/focus-store";
 import { cn } from "@/lib/utils";
+import { ZhoutonLogo } from "@/components/ZhoutonLogo";
+import { CommandPalette } from "@/components/CommandPalette";
 
 export const Route = createFileRoute("/app")({
   head: () => ({
     meta: [
-      { title: "Deepwork workspace — full focus dashboard" },
+      { title: "Zhouton workspace — full focus dashboard" },
       {
         name: "description",
         content:
-          "The expanded Deepwork web app: pomodoro timer, tagged to-dos, calendar day view, site shield, notes, background ambience and a focus heatmap.",
+          "The expanded Zhouton web app: pomodoro timer, tagged to-dos, calendar day view, site shield, notes, background ambience and a focus heatmap.",
       },
-      { property: "og:title", content: "Deepwork workspace — full focus dashboard" },
+      { property: "og:title", content: "Zhouton workspace — full focus dashboard" },
       {
         property: "og:description",
         content:
@@ -60,7 +62,7 @@ function WebApp() {
             <span className="flex size-7 items-center justify-center rounded-md bg-primary text-[0.7rem] font-bold text-primary-foreground">
               D
             </span>
-            <span className="text-display text-lg">Deepwork</span>
+            <span className="text-display text-lg">Zhouton</span>
           </Link>
           <nav className="flex flex-1 flex-col gap-0.5">
             {PAGES.map((p) => (

@@ -1,6 +1,7 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import {
   CalendarDays,
+  Command,
   Check,
   Chrome,
   Download,
@@ -12,18 +13,19 @@ import {
   Timer,
   TrendingUp,
 } from "lucide-react";
+import { ZhoutonLogo } from "@/components/ZhoutonLogo";
 import heroShot from "@/assets/bg-dunes.jpg";
 
 export const Route = createFileRoute("/")({
   head: () => ({
     meta: [
-      { title: "Deepwork — the focus layer for your browser" },
+      { title: "Zhouton - Brew Your Focus" },
       {
         name: "description",
         content:
-          "A Chrome extension and web workspace with a tunable pomodoro timer, site shield, tagged to-dos, Google Calendar, notes synced to Obsidian or Notion, and a focus heatmap.",
+          "A Chrome extension and web workspace with a tunable pomodoro timer, site blocker, tagged to-dos, Google Calendar, notes synced to Obsidian or Notion, and a focus heatmap.",
       },
-      { property: "og:title", content: "Deepwork — the focus layer for your browser" },
+      { property: "og:title", content: "Zhouton — the focus layer for your browser" },
       {
         property: "og:description",
         content:
@@ -76,8 +78,9 @@ const PRICING = [
 ];
 
 function Landing() {
+  const [showCmd, setShowCmd] = React.useState(false);
   const download = () => {
-    fetch("/deepwork-extension.zip")
+    fetch("/zhouton-extension.zip")
       .then((res) => {
         if (!res.ok) throw new Error(`Download failed: ${res.status}`);
         return res.blob();
@@ -85,7 +88,7 @@ function Landing() {
       .then((blob) => {
         const a = document.createElement("a");
         a.href = URL.createObjectURL(blob);
-        a.download = "deepwork-extension.zip";
+        a.download = "zhouton-extension.zip";
         a.click();
         URL.revokeObjectURL(a.href);
       })
@@ -97,10 +100,8 @@ function Landing() {
       <header className="sticky top-0 z-30 border-b border-border/60 bg-background/80 backdrop-blur">
         <div className="mx-auto flex max-w-6xl items-center justify-between px-6 py-3.5">
           <div className="flex items-center gap-2">
-            <span className="flex size-7 items-center justify-center rounded-md bg-primary text-[0.7rem] font-bold text-primary-foreground">
-              D
-            </span>
-            <span className="text-display text-lg">Deepwork</span>
+            <SokenLogo size={28} />
+            <span className="text-display text-lg">Sōken</span>
           </div>
           <nav className="flex items-center gap-2 text-sm">
             <Link
@@ -130,7 +131,7 @@ function Landing() {
         <div className="absolute inset-0 bg-gradient-to-b from-background/70 via-background/90 to-background" />
         <div className="relative mx-auto max-w-3xl px-6 py-24 text-center md:py-32">
           <span className="rounded-full border border-border px-3 py-1 text-[0.7rem] uppercase tracking-[0.2em] text-muted-foreground">
-            Chrome extension · MV3
+            Chrome extension · MV3 · ⌘K everywhere
           </span>
           <h1 className="mt-6 text-5xl leading-[1.05] md:text-7xl">
             The focus layer that travels with every tab.
@@ -160,6 +161,13 @@ function Landing() {
           >
             <Download className="size-3.5" /> Download the unpacked MV3 build
           </button>
+          <button
+            onClick={() => setShowCmd(true)}
+            className="flex items-center gap-2 rounded-full border border-border
+                      px-6 py-3 text-sm font-medium hover:bg-accent"
+          >
+            <Command className="size-4" /> Try ⌘K
+          </button>
         </div>
       </section>
 
@@ -175,6 +183,12 @@ function Landing() {
               to: "/app" as const,
               label: "View two · Full workspace",
               body: "The same product, expanded. A Today canvas with timer, tasks, calendar and heatmap side by side, plus every page at full width.",
+            },
+            {
+              to: undefined,
+              onClick: () => setShowCmd(true),
+              label: "View three · Command palette",
+              body: "Press ⌘K from anywhere in the app to jump to any panel, start a timer, add a task, or change settings — without lifting your hands from the keyboard.",
             },
           ].map((v) => (
             <Link
@@ -261,14 +275,14 @@ function Landing() {
             onClick={download}
             className="mt-5 flex items-center gap-2 rounded-full bg-primary px-5 py-2.5 text-sm font-semibold text-primary-foreground"
           >
-            <Download className="size-4" /> Download deepwork-extension.zip
+            <Download className="size-4" /> Download zhouton-extension.zip
           </button>
         </div>
       </section>
 
       <footer className="border-t border-border/60 py-8">
         <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3 px-6 text-xs text-muted-foreground">
-          <span>Deepwork — local-first focus for the open web.</span>
+          <span>Zhouton — local-first focus for the open web.</span>
           <div className="flex gap-4">
             <Link to="/extension" className="hover:text-foreground">
               Extension view
@@ -279,6 +293,7 @@ function Landing() {
           </div>
         </div>
       </footer>
+      <CommandPalette open={showCmd} onClose={() => setShowCmd(false)} />
     </div>
   );
 }
