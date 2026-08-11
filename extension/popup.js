@@ -13,11 +13,10 @@
   const open = document.getElementById("open");
 
   if (app) {
-    // The standalone extension view — what you'd see if you opened
-    // localhost:5173/extension in your own tab. No `?embed=1` here:
-    // that flag was the in-page panel's compact mode (the floating
-    // demo button on third-party pages), and that's been removed.
-    app.src = `${origin}/extension`;
+    // ?popup=1 tells the /extension route to render ONLY the ExtensionPanel —
+    // no fake browser chrome, no article background, no demo wrapper.
+    app.src = `${origin}/extension?popup=1`;
+
     // If the iframe can't load (dev server down, wrong port, etc.),
     // show a friendly hint instead of a blank popup.
     app.addEventListener("error", () => {
@@ -27,5 +26,6 @@
       app.replaceWith(err);
     });
   }
+
   if (open) open.href = `${origin}/app`;
 })();

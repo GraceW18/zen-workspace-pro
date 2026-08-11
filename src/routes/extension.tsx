@@ -1,11 +1,14 @@
 import { useState } from "react";
-import { createFileRoute, Link } from "@tanstack/react-router";
+import { createFileRoute, Link, useSearch } from "@tanstack/react-router";
 import { ArrowLeft, Lock, Search, ShieldBan } from "lucide-react";
 import { ExtensionPanel } from "@/components/ExtensionPanel";
 import { useFocus } from "@/lib/focus-store";
 import { cn } from "@/lib/utils";
 
 export const Route = createFileRoute("/extension")({
+  validateSearch: (search: Record<string, unknown>) => ({
+    popup: search.popup === "1" || search.popup === true,
+  }),
   head: () => ({
     meta: [
       { title: "Zhuoton in-page panel — extension view" },
@@ -27,7 +30,31 @@ export const Route = createFileRoute("/extension")({
   component: ExtensionView,
 });
 
-function ExtensionView() {
+// ─── Popup mode ──────────────────────────────────────────────────────────────
+// When the Chrome extension iframe loads /extension?popup=1, render ONLY the
+// ExtensionPanel — no fake browser chrome, no article background. The panel
+// fills the full 420×600 popup shell defined in popup.html.
+
+function PopupView() {
+  return (
+    <div
+      className="flex items-start justify-center bg-background"
+      style={{ width: 420, height: 600 }}
+    >
+      <ExtensionPanel
+        // Override the panel's built-in fixed dimensions so it fills the
+        // popup shell edge-to-edge with no gap or scroll.
+        className="!h-full !w-full !rounded-none shadow-none"
+      />
+    </div>
+  );
+}
+
+// ─── Demo / marketing mode ────────────────────────────────────────────────────
+// The default view (no ?popup=1) — simulated browser chrome + article, used
+// on the landing page to show the panel overlaid on a real-looking webpage.
+
+function DemoView() {
   const { state } = useFocus();
   const [blocked, setBlocked] = useState(false);
   const firstStrict = state.blocked.find((b) => b.strict && b.enabled)?.host ?? "x.com";
@@ -135,4 +162,11 @@ function ExtensionView() {
       )}
     </main>
   );
+}
+
+// ─── Route component ──────────────────────────────────────────────────────────
+
+function ExtensionView() {
+  const { popup } = useSearch({ from: "/extension" });
+  return popup ? <PopupView /> : <DemoView />;
 }
