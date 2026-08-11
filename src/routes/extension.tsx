@@ -167,6 +167,7 @@ function DemoView() {
 // ─── Route component ──────────────────────────────────────────────────────────
 
 function ExtensionView() {
-  const { popup } = useSearch({ from: "/extension" });
+  const search = useSearch({ from: "/extension" });
+  const popup = search["popup"];
   return popup ? <PopupView /> : <DemoView />;
 }
