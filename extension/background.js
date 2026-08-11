@@ -1,6 +1,10 @@
 // Zhuoton background service worker (MV3).
 // Owns the pomodoro clock and the site shield so both survive tab changes.
 
+// Load shared origin config (APP_ORIGIN) from config.js. importScripts
+// is the only way to share a classic script inside a service worker.
+importScripts("config.js");
+
 const DEFAULTS = {
   mode: "focus",
   running: false,
@@ -49,12 +53,21 @@ function minutesFor(state, mode) {
   return state.longMinutes;
 }
 
-// extension/background.js, lines 56-83 (NEW)
 async function broadcastState(state) {
   try {
     const extId = chrome.runtime.id;
+    // APP_ORIGIN comes from config.js. Fall back to prod if the import
+    // ever fails (shouldn't, but defensive beats broken broadcasts).
+    const origin =
+      (typeof APP_ORIGIN !== "undefined" && APP_ORIGIN) ||
+      "https://zhuoton.app";
     const targets = await chrome.tabs.query({
-      url: ["https://zhuoton.app/*", "http://localhost/*"],
+      url: [
+        `${origin}/*`,
+        // Keep zhuoton.app reachable so the dev build still pushes
+        // state to the production app if a user happens to have it open.
+        "https://zhuoton.app/*",
+      ],
     });
     for (const tab of targets) {
       if (!tab.id) continue;

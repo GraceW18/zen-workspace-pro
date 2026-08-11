@@ -14,25 +14,30 @@
   },
   "content_scripts": [
     {
-      "matches": ["<all_urls>"],
-      "js": ["content.js"],
-      "run_at": "document_idle"
-    },
-    {
-      "matches": ["https://zhuoton.app/*", "http://localhost/*"],
-      "js": ["webapp-bridge.js"],
+      "matches": [
+        "https://zhuoton.app/*",
+        "http://localhost/*",
+        "http://localhost:3000/*",
+        "http://localhost:5173/*",
+        "http://localhost:8080/*",
+        "http://127.0.0.1/*",
+        "http://127.0.0.1:3000/*",
+        "http://127.0.0.1:5173/*"
+      ],
+      "js": ["config.js", "webapp-bridge.js"],
       "run_at": "document_start",
       "world": "ISOLATED"
     }
   ],
   "web_accessible_resources": [
     {
-      "resources": ["blocked.html", "blocked-render.js"],
+      "resources": ["blocked.html", "blocked-render.js", "config.js"],
       "matches": ["<all_urls>"]
     }
   ],
   "externally_connectable": {
-    "matches": ["https://zhuoton.app/*",
+    "matches": [
+      "https://zhuoton.app/*",
       "http://localhost/*",
       "http://localhost:3000/*",
       "http://localhost:5173/*",
