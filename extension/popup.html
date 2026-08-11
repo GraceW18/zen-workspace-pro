@@ -1,1 +1,99 @@
-<!doctype html><html><head><meta charset="utf-8"><script src="popup-render.js"></script></head><body></body></html>
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Zhuoton</title>
+    <style>
+      /* Inline so the popup looks right even if popup-render.js fails
+         to load (CSP, path, anything). Keep these tokens in sync with
+         extension/popup-render.js's COLORS const and the webapp's
+         Tailwind config (src/lib/utils.ts). */
+      :root {
+        --zhuoton-bg: #2b302a;
+        --zhuoton-surface: #3d443b;
+        --zhuoton-text: #e6e2da;
+        --zhuoton-muted: rgba(230, 226, 218, 0.55);
+        --zhuoton-primary: #8a9a86;
+        --zhuoton-terra: #c87a65;
+        --zhuoton-error: #d36a6a;
+      }
+      * { box-sizing: border-box; margin: 0; padding: 0; }
+      html, body { width: 320px; }
+      body {
+        font-family: ui-sans-serif, system-ui, -apple-system, sans-serif;
+        background: var(--zhuoton-bg);
+        color: var(--zhuoton-text);
+        min-height: 160px;
+      }
+      .wrap { padding: 18px; text-align: center; }
+      .muted {
+        color: var(--zhuoton-muted);
+        font-size: 11px;
+        letter-spacing: 0.08em;
+        text-transform: uppercase;
+        margin-bottom: 6px;
+      }
+      .time {
+        font-size: 44px;
+        font-variant-numeric: tabular-nums;
+        margin: 8px 0 4px;
+        color: var(--zhuoton-text);
+        font-weight: 600;
+      }
+      .controls {
+        display: flex;
+        gap: 8px;
+        justify-content: center;
+        margin-top: 14px;
+      }
+      button {
+        display: inline-block;
+        padding: 9px 20px;
+        border-radius: 999px;
+        border: 0;
+        background: var(--zhuoton-primary);
+        color: #1e241d;
+        font-weight: 600;
+        font-size: 13px;
+        cursor: pointer;
+        font-family: inherit;
+      }
+      button.secondary { background: transparent; color: var(--zhuoton-muted); border: 1px solid var(--zhuoton-muted); }
+      button:hover { opacity: 0.9; }
+      a.link {
+        display: block;
+        margin-top: 12px;
+        color: var(--zhuoton-muted);
+        font-size: 12px;
+        text-decoration: none;
+      }
+      a.link:hover { color: var(--zhuoton-text); }
+      .error {
+        background: rgba(211, 106, 106, 0.12);
+        color: var(--zhuoton-error);
+        padding: 8px 12px;
+        font-size: 12px;
+        text-align: left;
+        border-top: 1px solid rgba(211, 106, 106, 0.3);
+        display: none;
+        word-break: break-word;
+      }
+      .error.visible { display: block; }
+    </style>
+  </head>
+  <body>
+    <div class="wrap">
+      <div class="muted" id="mode">focus</div>
+      <div class="time" id="time">25:00</div>
+      <div class="controls">
+        <button id="toggle" type="button">Start focus</button>
+        <button id="reset" type="button" class="secondary" title="Reset timer">Reset</button>
+      </div>
+      <a class="link" id="open" href="https://zhuoton.app/app" target="_blank" rel="noreferrer">
+        Open full workspace →
+      </a>
+    </div>
+    <div class="error" id="error"></div>
+    <script src="popup-render.js"></script>
+  </body>
+</html>

@@ -194,7 +194,7 @@ function Landing() {
             },
           ].map((v) => (
             <Link
-              key={v.to}
+              key={v.label}
               to={v.to}
               className="panel group flex flex-col justify-between gap-6 p-7 transition-colors hover:border-primary/60"
             >

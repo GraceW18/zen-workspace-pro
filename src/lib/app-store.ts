@@ -1,5 +1,3 @@
-// Unified appState storage
-//
 // Persistence layer for the rich app state (history, todos, blocked, notes,
 // events, settings, integrations, background) that previously lived only in
 // the webapp's localStorage under "zhuoton.app.v1". The timer state
@@ -31,7 +29,6 @@
 //     depend on)
 
 import type { TimerState } from "./timer-store";
-
 // Mirror of extension/background.js:4 DEFAULTS — keep the surface schema in
 // sync. The webapp's focus-store.tsx adds richer fields (todos, notes,
 // events, integrations, background) on top of this minimal set; the
@@ -49,7 +46,6 @@ export interface AppState {
   blockDuringFocusOnly: boolean;
   blocked: ShieldConfig["blocked"];
   history: ShieldConfig["history"];
-
   // Webapp-only — extension doesn't touch these.
   settings: {
     focusMinutes: number;
@@ -73,17 +69,54 @@ export interface AppState {
 
 export const APP_STATE_KEY = "appState";
 export const APP_LS_KEY = "zhuoton.app.v1";
-
 /** chrome.storage.local is available in extension contexts (popup, options,
  *  content script) AND in custom-domain web pages that match
  *  externally_connectable in the extension's manifest. When neither is true
  *  (e.g. opening zhuoton.app in Safari), we fall back to localStorage so
  *  the app still works — just without cross-surface sync. */
 export function hasChromeStorage(): boolean {
-  return (
+  const hasChrome =
     typeof globalThis.chrome !== "undefined" &&
     typeof chrome.storage !== "undefined" &&
-    typeof chrome.storage.local !== "undefined"
+    typeof chrome.storage.local !== "undefined";
+  return hasChrome;
+}
+
+// One-time diagnostic — fires the first time app-store is imported on
+// this page. Tells you in DevTools exactly why storage might not be
+// reachable. Delete or gate behind NODE_ENV after debugging.
+let _didLog = false;
+export function logStorageDiagnostic(): void {
+  if (_didLog) return;
+  _didLog = true;
+  const hasChromeApi = typeof globalThis.chrome !== "undefined";
+  const hasStorageApi =
+    hasChromeApi && typeof chrome.storage !== "undefined";
+  const hasLocal =
+    hasStorageApi && typeof chrome.storage.local !== "undefined";
+  const extId =
+    hasChromeApi && chrome.runtime && chrome.runtime.id
+      ? chrome.runtime.id
+      : null;
+  // eslint-disable-next-line no-console
+  console.info(
+    "[zhuoton/app-store] diagnostic:",
+    JSON.stringify(
+      {
+        origin: window.location.origin,
+        hasChromeApi,
+        hasStorageApi,
+        hasLocal,
+        extId,
+        verdict: hasLocal
+          ? extId
+            ? "OK — extension bridge is alive"
+            : "chrome.storage is here but no extension context — manifest.json's externally_connectable.matches does not include this origin"
+          : "chrome.storage.local is NOT available — install the extension and add this origin to externally_connectable",
+      },
+      null,
+      2,
+    ),
   );
 }
 
@@ -161,7 +194,6 @@ export function subscribeToAppState(
 // settings than the extension cares about) and the extension only writes
 // the top-level field. focus-store.tsx is updated to do `top ?? settings`
 // in the hydrate step.
-
 /** Build the "merged" appState the webapp should hydrate from storage.
  *  Reconciled from top-level shield fields + nested settings. */
 export function hydrateAppState(stored: AppState | null): AppState {

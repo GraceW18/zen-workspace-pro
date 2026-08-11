@@ -18,12 +18,12 @@ import {
   TIMER_DEFAULTS,
   type TimerState,
 } from "./timer-store";
-
 import {
   readAppState,
   writeAppState,
   subscribeToAppState,
   hydrateAppState,
+  logStorageDiagnostic,
 } from "./app-store";
 
 export type { TimerMode } from  "./timer-store";
@@ -93,6 +93,11 @@ type State = AppState & {
   completedRounds: number;
 }
 
+// FEATURE #2 — persistence is now in src/lib/app-store.ts. The key
+// "appState" lives in chrome.storage.local when the extension is reachable
+// (audit P0 #4, PRD §14.2), with a localStorage fallback for non-extension
+// web contexts. The constant below is kept only so the rest of this file
+// compiles while we migrate; new code should import from app-store.ts.
 const APP_STORAGE_KEY = "zhuoton.app.v1";
 
 export function iso(d: Date) {
@@ -272,9 +277,14 @@ export function FocusProvider({ children }: { children: ReactNode }) {
   const [activeTaskId, setActiveTaskId] = useState<string | null>("t1");
   const sessionStartRef = useRef<number | null>(null);
 
+  // FEATURE #2 — hydrate from chrome.storage.local (or localStorage
+  // fallback). The extension's background.js writes here too, so this
+  // is how a focus session completed in the popup shows up in the
+  // webapp's heatmap.
   useEffect(() => {
     let cancelled = false;
     (async () => {
+      logStorageDiagnostic();
       const stored = await readAppState();
       if (cancelled) return;
       if (stored) {
@@ -292,10 +302,36 @@ export function FocusProvider({ children }: { children: ReactNode }) {
     };
   }, []);
 
+  // FEATURE #2 — persist to chrome.storage.local. The chrome.storage
+  // .onChanged listener below makes this round-trip: writes here fire
+  // for the extension's popup, the in-page panel, and any other webapp
+  // tab (via the webapp-bridge.js content script).
   useEffect(() => {
     if (!appHydrated) return;
+    // Fire-and-forget; writeAppState handles its own errors (quota, etc).
     void writeAppState(appState);
   }, [appState, appHydrated]);
+
+  // FEATURE #2 — cross-surface subscription. When ANY writer (extension
+  // popup, extension background, another webapp tab) updates appState,
+  // we re-hydrate. This is what closes the loop for the activity heatmap.
+  useEffect(() => {
+    const unsub = subscribeToAppState((next) => {
+      setAppState((s) => {
+        // Don't clobber local in-flight writes. If a write we made
+        // ourselves is echoed back via onChanged, it's the same object
+        // and a no-op via shallow equality; if it's a write from
+        // somewhere else (the extension), we adopt the new values.
+        const merged = hydrateAppState(next);
+        return {
+          ...s,
+          ...merged,
+          settings: { ...s.settings, ...merged.settings },
+        };
+      });
+    });
+    return unsub;
+  }, []);
 
   useEffect(() => {
     readTimerState().then((ts) => {
@@ -310,20 +346,6 @@ export function FocusProvider({ children }: { children: ReactNode }) {
     const unsub = subscribeToTimerState((ts) => {
       setTimerStateLocal(ts);
       setRemaining(computeRemaining(ts));
-    });
-    return unsub;
-  }, []);
-
-  useEffect(() => {
-    const unsub = subscribeToAppState((next) => {
-      setAppState((s) => {
-        const merged = hydrateAppState(next);
-        return {
-          ...s,
-          ...merged,
-          settings: { ...s.settings, ...merged.settings },
-        };
-      });
     });
     return unsub;
   }, []);

@@ -4,7 +4,7 @@
   "version": "1.0.0",
   "description": "Pomodoro, site shield, tagged tasks, calendar, notes and focus analytics in one in-page panel.",
   "permissions": ["storage", "tabs", "declarativeNetRequest", "alarms"],
-  "host_permissions": ["<all_urls>"],
+  "host_permissions": ["https://*.googleapis.com/*"],
   "action": {
     "default_popup": "popup.html",
     "default_title": "Zhuoton"
@@ -32,6 +32,14 @@
     }
   ],
   "externally_connectable": {
-    "matches": ["https://zhuoton.app/*", "http://localhost:*/*"]
+    "matches": ["https://zhuoton.app/*",
+      "http://localhost/*",
+      "http://localhost:3000/*",
+      "http://localhost:5173/*",
+      "http://localhost:8080/*",
+      "http://127.0.0.1/*",
+      "http://127.0.0.1:3000/*",
+      "http://127.0.0.1:5173/*"
+    ]
   }
 }
