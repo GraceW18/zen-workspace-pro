@@ -71,7 +71,7 @@ function WebApp() {
         <aside className="sticky top-0 hidden h-screen w-[228px] shrink-0 flex-col border-r border-border/70 bg-sidebar/70 px-3 py-5 backdrop-blur md:flex">
           <Link to="/" className="mb-6 flex items-center gap-2 px-2">
               <ZhuotonLogo size={28} />
-            <span className="text-display text-lg">Zhuoton</span>
+            <span className="font-brand text-lg font-semibold">Zhuoton</span>
           </Link>
           <nav className="flex flex-1 flex-col gap-0.5">
             {PAGES.map((p) => (
@@ -90,12 +90,6 @@ function WebApp() {
               </button>
             ))}
           </nav>
-          <Link
-            to="/extension"
-            className="flex items-center gap-2 rounded-lg border border-border px-2.5 py-2 text-xs text-muted-foreground transition-colors hover:text-foreground"
-          >
-            <Chrome className="size-3.5" /> In-page panel view
-          </Link>
         </aside>
 
         <main className="min-w-0 flex-1 px-5 py-6 md:px-8">

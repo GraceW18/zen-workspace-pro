@@ -102,7 +102,7 @@ function Landing() {
         <div className="mx-auto flex max-w-6xl items-center justify-between px-6 py-3.5">
           <div className="flex items-center gap-2">
             <ZhuotonLogo size={28} />
-            <span className="text-display text-lg">Zhuoton</span>
+            <span className="font-brand text-lg font-semibold">Zhuoton</span>
           </div>
           <nav className="flex items-center gap-2 text-sm">
             <Link
@@ -162,31 +162,38 @@ function Landing() {
 
       <section className="mx-auto max-w-6xl px-6 py-16">
         <div className="grid gap-4 md:grid-cols-2">
-          {[
-            {
-              to: "/app" as const,
-              label: "View two · Full workspace",
-              body: "The same product, expanded. A Today canvas with timer, tasks, calendar and heatmap side by side, plus every page at full width.",
-            },
-            {
-              to: undefined,
-              onClick: () => setShowCmd(true),
-              label: "View three · Command palette",
-              body: "Press ⌘K from anywhere in the app to jump to any panel, start a timer, add a task, or change settings — without lifting your hands from the keyboard.",
-            },
-          ].map((v) => (
-            <Link
-              key={v.label}
-              to={v.to}
-              className="panel group flex flex-col justify-between gap-6 p-7 transition-colors hover:border-primary/60"
-            >
-              <div>
-                <p className="text-[0.7rem] uppercase tracking-[0.2em] text-primary">{v.label}</p>
-                <p className="mt-3 text-sm leading-relaxed text-muted-foreground">{v.body}</p>
-              </div>
-              <span className="text-sm text-foreground group-hover:text-primary">Open →</span>
-            </Link>
-          ))}
+          <Link
+            to="/app"
+            className="panel group flex flex-col justify-between gap-6 p-7 transition-colors hover:border-primary/60"
+          >
+            <div>
+              <p className="text-[0.7rem] uppercase tracking-[0.2em] text-primary">
+                View One · Full workspace
+              </p>
+              <p className="mt-3 text-sm leading-relaxed text-muted-foreground">
+                The same product, expanded. A Today canvas with timer, tasks, calendar and heatmap side
+                by side, plus every page at full width.
+              </p>
+            </div>
+            <span className="text-sm text-foreground group-hover:text-primary">Open →</span>
+          </Link>
+
+          <button
+            type="button"
+            onClick={() => setShowCmd(true)}
+            className="panel group flex flex-col justify-between gap-6 p-7 text-left transition-colors hover:border-primary/60"
+          >
+            <div>
+              <p className="text-[0.7rem] uppercase tracking-[0.2em] text-primary">
+                View Two · Command palette
+              </p>
+              <p className="mt-3 text-sm leading-relaxed text-muted-foreground">
+                Press ⌘K from anywhere in the app to jump to any panel, start a timer, add a task, or
+                change settings — without lifting your hands from the keyboard.
+              </p>
+            </div>
+            <span className="text-sm text-foreground group-hover:text-primary">Open →</span>
+          </button>
         </div>
       </section>
 
@@ -206,7 +213,7 @@ function Landing() {
       <section className="mx-auto max-w-6xl px-6 py-16">
         <h2 className="text-3xl">Pricing</h2>
         <p className="mt-1 text-sm text-muted-foreground">
-          Free forever for the core loop. Pro unlocks sync.
+          Free forever for your normal focus sessions. Pro unlocks syncing to third-parties + a more personalized experience.
         </p>
         <div className="mt-8 grid gap-4 md:grid-cols-3">
           {PRICING.map((p) => (
@@ -266,7 +273,7 @@ function Landing() {
 
       <footer className="border-t border-border/60 py-8">
         <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3 px-6 text-xs text-muted-foreground">
-          <span>Zhuoton — local-first focus for the open web.</span>
+          <span><span className="font-brand">Zhuoton</span> — local-first focus for the open web.</span>
           <div className="flex gap-4">
             <Link to="/app" className="hover:text-foreground">
               Workspace

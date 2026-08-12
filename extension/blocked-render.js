@@ -13,11 +13,12 @@ style.textContent = `
   *{box-sizing:border-box;margin:0;padding:0}
   html,body{height:100%}
   body{display:grid;place-items:center;background:${COLORS.bg};color:${COLORS.text};
-    font-family:ui-sans-serif,system-ui,sans-serif;text-align:center;padding:2rem}
-  h1{font-family:Georgia,serif;font-weight:400;font-size:34px;margin-bottom:12px;color:${COLORS.text}}
+    font-family:"Manrope",ui-sans-serif,system-ui,sans-serif;text-align:center;padding:2rem}
+  h1{font-family:"Manrope",ui-sans-serif,system-ui,sans-serif;font-weight:400;font-size:34px;margin-bottom:12px;color:${COLORS.text}}
   p{color:${COLORS.muted};max-width:380px;line-height:1.6;margin:0 auto}
   .badge{display:inline-block;margin-top:20px;padding:6px 18px;border-radius:999px;
     background:${COLORS.surface};color:${COLORS.primary};font-size:13px;letter-spacing:.04em}
+  .brand{font-family:"Momo Trust Sans",ui-sans-serif,system-ui,sans-serif;font-weight:600}
 `;
 document.head.appendChild(style);
 
@@ -27,6 +28,6 @@ const div = document.createElement("div");
 div.innerHTML = `
   <h1 id="host">${host} is on your shield</h1>
   <p>You're inside a focus round. It reopens when the round ends.</p>
-  <div class="badge">Zhuoton — stay in the round</div>
+  <div class="badge"><span class="brand">Zhuoton</span> — stay in the round</div>
 `;
 document.body.appendChild(div);

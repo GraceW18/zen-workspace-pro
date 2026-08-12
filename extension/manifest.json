@@ -1,13 +1,27 @@
 {
   "manifest_version": 3,
-  "name": "Zhuoton — focus layer",
+  "name": "Zhuoton - Focus Layer",
   "version": "1.0.0",
   "description": "Pomodoro, site shield, tagged tasks, calendar, notes and focus analytics in one in-page panel.",
-  "permissions": ["storage", "tabs", "declarativeNetRequest", "alarms", "unlimitedStorage"],
-  "host_permissions": ["https://*.googleapis.com/*"],
+  "permissions": [
+    "storage",
+    "tabs",
+    "declarativeNetRequest",
+    "alarms",
+    "unlimitedStorage"
+  ],
+  "host_permissions": [
+    "https://*.googleapis.com/*"
+  ],
   "action": {
     "default_popup": "popup.html",
-    "default_title": "Zhuoton"
+    "default_title": "Zhuoton",
+    "default_icon": {
+      "16": "icons/zhuoton-16.png",
+      "32": "icons/zhuoton-32.png",
+      "48": "icons/zhuoton-48.png",
+      "128": "icons/zhuoton-128.png"
+    }
   },
   "background": {
     "service_worker": "background.js"
@@ -24,15 +38,24 @@
         "http://127.0.0.1:3000/*",
         "http://127.0.0.1:5173/*"
       ],
-      "js": ["config.js", "webapp-bridge.js"],
+      "js": [
+        "config.js",
+        "webapp-bridge.js"
+      ],
       "run_at": "document_start",
       "world": "ISOLATED"
     }
   ],
   "web_accessible_resources": [
     {
-      "resources": ["blocked.html", "blocked-render.js", "config.js"],
-      "matches": ["<all_urls>"]
+      "resources": [
+        "blocked.html",
+        "blocked-render.js",
+        "config.js"
+      ],
+      "matches": [
+        "<all_urls>"
+      ]
     }
   ],
   "externally_connectable": {
@@ -46,5 +69,11 @@
       "http://127.0.0.1:3000/*",
       "http://127.0.0.1:5173/*"
     ]
+  },
+  "icons": {
+    "16": "icons/zhuoton-16.png",
+    "32": "icons/zhuoton-32.png",
+    "48": "icons/zhuoton-48.png",
+    "128": "icons/zhuoton-128.png"
   }
 }
