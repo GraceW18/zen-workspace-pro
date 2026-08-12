@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { ArrowLeft, Chrome, Command } from "lucide-react";
 import { PAGES, type PageId } from "@/components/pages";
@@ -8,7 +8,6 @@ import { TasksPanel } from "@/components/panels/TasksPanel";
 import { CalendarPanel } from "@/components/panels/CalendarPanel";
 import { StatsPanel } from "@/components/panels/StatsPanel";
 import { useFocus } from "@/lib/focus-store";
-import { hasChromeStorage } from "@/lib/app-store";
 import { cn } from "@/lib/utils";
 import { ZhuotonLogo } from "@/components/ZhuotonLogo";
 import { CommandPalette } from "@/components/CommandPalette";
@@ -40,11 +39,16 @@ function WebApp() {
   const { state } = useFocus();
   const current = PAGES.find((p) => p.id === page)!;
 
-  const chromeStorageHere = hasChromeStorage();
-    const extId =
-      typeof chrome !== "undefined" && chrome.runtime && chrome.runtime.id
-        ? chrome.runtime.id
-        : null;
+  const [bridgeAlive, setBridgeAlive] = useState(false);
+  useEffect(() => {
+    const handler = (e: MessageEvent) => {
+      if (e.data?.source === "zhuoton-extension") setBridgeAlive(true);
+    };
+    window.addEventListener("message", handler);
+    // Ask the bridge for state — if it responds, it's alive
+    window.postMessage({ source: "zhuoton-webapp", type: "REQUEST_STATE" }, "*");
+    return () => window.removeEventListener("message", handler);
+  }, []);
 
   return (
     <div className="relative min-h-screen">
@@ -108,35 +112,18 @@ function WebApp() {
             <div
                 className={cn(
                   "inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[10px] uppercase tracking-wider",
-                  chromeStorageHere && extId
+                  bridgeAlive
                     ? "border-primary/40 bg-primary/10 text-primary"
-                    : chromeStorageHere
-                      ? "border-amber-500/40 bg-amber-500/10 text-amber-300"
-                      : "border-destructive/40 bg-destructive/10 text-destructive",
+                    : "border-destructive/40 bg-destructive/10 text-destructive",
                 )}
                 title={
-                  chromeStorageHere && extId
-                    ? `Zhuoton extension connected (${extId})`
-                    : chromeStorageHere
-                      ? "chrome.storage is available but the extension context is not — check externally_connectable in manifest.json"
-                      : "chrome.storage is NOT available on this origin — the extension manifest's externally_connectable.matches must include this URL"
+                  bridgeAlive ? "Extension bridge connected" : "Extension bridge not detected — is the extension loaded?"
                 }
               >
                 <span
-                  className={cn(
-                    "h-1.5 w-1.5 rounded-full",
-                    chromeStorageHere && extId
-                      ? "bg-primary"
-                      : chromeStorageHere
-                        ? "bg-amber-400"
-                        : "bg-destructive",
-                  )}
+                  className={cn("h-1.5 w-1.5 rounded-full", bridgeAlive ? "bg-primary" : "bg-destructive")}
                 />
-                {chromeStorageHere && extId
-                  ? "Extension live"
-                  : chromeStorageHere
-                    ? "Storage only"
-                    : "No extension storage"}
+                {bridgeAlive ? "Extension live" : "No extension bridge"}
               </div>
               <Link
                 to="/"
