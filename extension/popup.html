@@ -93,7 +93,12 @@
         Open full workspace →
       </a>
     </div>
-    <div class="error" id="error"></div>
-    <script src="popup-render.js"></script>
+    <!-- config.js must come first so APP_ORIGIN is defined before popup.js runs.
+         lib/shared-types.js is the same canonical module the background worker
+         and content scripts load, so the popup iframe's parent shell can use
+         the same SHIELD_DEFAULTS / SHARED_FIELDS constants if it ever needs to. -->
+    <script src="config.js"></script>
+    <script src="lib/shared-types.js"></script>
+    <script src="popup.js"></script>
   </body>
 </html>

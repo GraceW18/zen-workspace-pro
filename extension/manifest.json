@@ -12,15 +12,26 @@
   "background": {
     "service_worker": "background.js"
   },
+  "content_security_policy": {
+    "extension_pages": "script-src 'self'; object-src 'self'"
+  },
   "content_scripts": [
     {
-      "matches": ["<all_urls>"],
-      "js": ["content.js"],
-      "run_at": "document_idle"
-    },
-    {
-      "matches": ["https://zhuoton.app/*", "http://localhost/*"],
-      "js": ["webapp-bridge.js"],
+      "matches": [
+        "https://zhuoton.app/*",
+        "http://localhost/*",
+        "http://localhost:3000/*",
+        "http://localhost:5173/*",
+        "http://localhost:8080/*",
+        "http://127.0.0.1/*",
+        "http://127.0.0.1:3000/*",
+        "http://127.0.0.1:5173/*"
+      ],
+      "js": [
+        "config.js",
+        "lib/shared-types.js",
+        "webapp-bridge.js"
+      ],
       "run_at": "document_start",
       "world": "ISOLATED"
     }
