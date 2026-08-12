@@ -15,6 +15,7 @@ const PRESETS = [
 export function AmbiencePanel() {
   const { state, setBackground, setSettings } = useFocus();
   const fileRef = useRef<HTMLInputElement>(null);
+  const background = state.background ?? null;
 
   const onFile = (file?: File) => {
     if (!file) return;
@@ -35,7 +36,7 @@ export function AmbiencePanel() {
             onClick={() => setBackground(null)}
             className={cn(
               "flex h-20 items-center justify-center rounded-lg border text-xs",
-              state.background === null
+              background === null
                 ? "border-primary bg-primary/10 text-primary"
                 : "border-border bg-surface text-muted-foreground",
             )}
@@ -48,7 +49,7 @@ export function AmbiencePanel() {
               onClick={() => setBackground(p.src)}
               className={cn(
                 "h-20 overflow-hidden rounded-lg border",
-                state.background === p.src ? "border-primary" : "border-border",
+                background === p.src ? "border-primary" : "border-border",
               )}
             >
               <img src={p.src} alt={`${p.label} background preset`} className="size-full object-cover" loading="lazy" />
@@ -62,7 +63,7 @@ export function AmbiencePanel() {
           >
             <ImageUp className="size-3.5" /> Upload photo or GIF
           </button>
-          {state.background && (
+          {background && (
             <button
               onClick={() => setBackground(null)}
               className="flex items-center gap-1.5 text-xs text-muted-foreground hover:text-destructive"

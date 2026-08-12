@@ -23,6 +23,7 @@ const LEVEL_STYLE = [
 
 export function StatsPanel({ dense = false }: { dense?: boolean }) {
   const { state } = useFocus();
+  const history = state.history ?? {};
 
   const grid = useMemo(() => {
     const today = new Date();
@@ -33,21 +34,21 @@ export function StatsPanel({ dense = false }: { dense?: boolean }) {
       const d = new Date(end);
       d.setDate(end.getDate() - i);
       const key = dayKey(d);
-      cells.push({ key, date: d, minutes: state.history[key] ?? 0 });
+      cells.push({ key, date: d, minutes: history[key] ?? 0 });
     }
     const weeks: (typeof cells)[] = [];
     for (let w = 0; w < WEEKS; w++) weeks.push(cells.slice(w * 7, w * 7 + 7));
     return weeks;
-  }, [state.history]);
+  }, [history]);
 
   const totals = useMemo(() => {
-    const entries = Object.entries(state.history);
+    const entries = Object.entries(history);
     const total = entries.reduce((a, [, v]) => a + v, 0);
-    const todayMin = state.history[dayKey(new Date())] ?? 0;
+    const todayMin = history[dayKey(new Date())] ?? 0;
     let streak = 0;
     const d = new Date();
     for (;;) {
-      const v = state.history[dayKey(d)] ?? 0;
+      const v = history[dayKey(d)] ?? 0;
       if (v < 15) {
         if (streak === 0 && dayKey(d) === dayKey(new Date())) {
           d.setDate(d.getDate() - 1);
@@ -61,10 +62,10 @@ export function StatsPanel({ dense = false }: { dense?: boolean }) {
     const last7 = Array.from({ length: 7 }, (_, i) => {
       const day = new Date();
       day.setDate(day.getDate() - (6 - i));
-      return { label: day.toLocaleDateString([], { weekday: "narrow" }), v: state.history[dayKey(day)] ?? 0 };
+      return { label: day.toLocaleDateString([], { weekday: "narrow" }), v: history[dayKey(day)] ?? 0 };
     });
     return { total, todayMin, streak, last7 };
-  }, [state.history]);
+  }, [history]);
 
   const max7 = Math.max(...totals.last7.map((d) => d.v), 60);
 

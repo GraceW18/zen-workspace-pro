@@ -148,7 +148,7 @@ export function TasksPanel({ dense = false }: { dense?: boolean }) {
         ))}
         {open.length === 0 && (
           <li className="rounded-lg border border-dashed border-border px-3 py-6 text-center text-xs text-muted-foreground">
-            Nothing queued. That's allowed.
+            Nothing queued. What would you like to pour your focus into?
           </li>
         )}
       </ul>

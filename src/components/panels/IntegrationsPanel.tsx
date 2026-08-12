@@ -4,7 +4,10 @@ import { cn } from "@/lib/utils";
 
 export function IntegrationsPanel() {
   const { state, setIntegrations, update } = useFocus();
-  const { google, vault } = state.integrations;
+  const { google, vault } = state.integrations ?? {
+    google: { connected: false },
+    vault: { connected: false, provider: "obsidian" as const },
+  };
 
   const importTasks = () => {
     const provider = vault.provider;

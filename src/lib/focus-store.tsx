@@ -116,21 +116,6 @@ function at(dayOffset: number, hour: number, minute = 0) {
   return iso(d);
 }
 
-function seedHistory(): Record<string, number> {
-  const out: Record<string, number> = {};
-  const today = new Date();
-  for (let i = 0; i < 133; i++) {
-    const d = new Date(today);
-    d.setDate(today.getDate() - i);
-    const weekday = d.getDay();
-    const base = weekday === 0 || weekday === 6 ? 0.35 : 0.85;
-    const wave = (Math.sin(i / 5) + 1) / 2;
-    const val = Math.round(base * wave * 190 * (i % 11 === 0 ? 0.15 : 1));
-    if (val > 8) out[dayKey(d)] = val;
-  }
-  return out;
-}
-
 const initialAppState: AppState = {
   settings: {
     focusMinutes: 25,
@@ -142,92 +127,11 @@ const initialAppState: AppState = {
     soundOn: true,
     ambientOpacity: 55,
   },
-  todos: [
-    {
-      id: "t1",
-      title: "Draft Q3 positioning memo",
-      done: false,
-      tags: ["deep work", "writing"],
-      createdAt: iso(new Date()),
-      estimate: 3,
-      source: "local",
-    },
-    {
-      id: "t2",
-      title: "Review onboarding funnel drop-off",
-      done: false,
-      tags: ["analytics"],
-      createdAt: iso(new Date()),
-      estimate: 2,
-      source: "notion",
-    },
-    {
-      id: "t3",
-      title: "Reply to design partner thread",
-      done: true,
-      tags: ["admin"],
-      createdAt: iso(new Date()),
-      estimate: 1,
-      source: "local",
-    },
-    {
-      id: "t4",
-      title: "Outline extension launch post",
-      done: false,
-      tags: ["gtm", "writing"],
-      createdAt: iso(new Date()),
-      estimate: 2,
-      source: "obsidian",
-    },
-  ],
-  blocked: [
-    { id: "b1", host: "x.com", enabled: true, strict: true },
-    { id: "b2", host: "news.ycombinator.com", enabled: true, strict: false },
-    { id: "b3", host: "youtube.com", enabled: true, strict: true },
-    { id: "b4", host: "reddit.com", enabled: false, strict: false },
-  ],
-  notes: [
-    {
-      id: "n1",
-      title: "Launch checklist",
-      body:
-        "- Chrome Web Store listing copy\n- 3 screenshots + 30s loom\n- Pricing page: Free / Pro $6mo\n- Seed 10 design partners",
-      updatedAt: iso(new Date()),
-      syncedTo: null,
-    },
-    {
-      id: "n2",
-      title: "Session log — Monday",
-      body: "Two clean blocks before noon. Blocking strict mode kept me off X.\nIdea: surface next calendar event inside the timer ring.",
-      updatedAt: iso(new Date()),
-      syncedTo: "obsidian",
-    },
-  ],
-  events: [
-    { id: "e1", title: "Deep work block", start: at(0, 9), end: at(0, 11), calendar: "Focus" },
-    {
-      id: "e2",
-      title: "Standup",
-      start: at(0, 11, 30),
-      end: at(0, 11, 45),
-      calendar: "Work",
-      location: "Meet",
-    },
-    {
-      id: "e3",
-      title: "Design partner call — Nova",
-      start: at(0, 14),
-      end: at(0, 15),
-      calendar: "Work",
-      location: "Zoom",
-    },
-    { id: "e4", title: "Gym", start: at(0, 18, 30), end: at(0, 19, 30), calendar: "Personal" },
-    { id: "e5", title: "Writing block", start: at(1, 9, 30), end: at(1, 11), calendar: "Focus" },
-    { id: "e6", title: "Roadmap review", start: at(1, 13), end: at(1, 14), calendar: "Work" },
-    { id: "e7", title: "Dentist", start: at(2, 10), end: at(2, 11), calendar: "Personal" },
-    { id: "e8", title: "Launch retro", start: at(3, 15), end: at(3, 16), calendar: "Work" },
-  ],
-  history: seedHistory(),
+  todos: [],
+  blocked: [],
+  notes: [],
+  events: [],
+  history: {},
   background: null,
   integrations: {
     google: { connected: false },

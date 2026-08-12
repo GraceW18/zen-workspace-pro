@@ -195,7 +195,10 @@ export function subscribeToAppState(
 // the top-level field. focus-store.tsx is updated to do `top ?? settings`
 // in the hydrate step.
 /** Build the "merged" appState the webapp should hydrate from storage.
- *  Reconciled from top-level shield fields + nested settings. */
+ *  Reconciled from top-level shield fields + nested settings. Always
+ *  returns a fully-formed AppState so the rest of the app can rely on
+ *  every field being present (e.g. integrations, history, background) —
+ *  an older or partial stored blob won't crash the dashboard. */
 export function hydrateAppState(stored: AppState | null): AppState {
   if (!stored) return {} as AppState;
   return {
@@ -206,6 +209,23 @@ export function hydrateAppState(stored: AppState | null): AppState {
       ...stored.settings,
       blockDuringFocusOnly:
         stored.blockDuringFocusOnly ?? stored.settings?.blockDuringFocusOnly ?? true,
+    },
+    // Defensive defaults for fields that older persisted blobs may be missing.
+    // The webapp's CalendarPanel/StatsPanel/NotesPanel read these directly;
+    // leaving them undefined causes "Cannot read properties of undefined"
+    // crashes at SSR / first render.
+    history: stored.history ?? {},
+    background: stored.background ?? null,
+    integrations: {
+      google: {
+        connected: stored.integrations?.google?.connected ?? false,
+        email: stored.integrations?.google?.email,
+      },
+      vault: {
+        connected: stored.integrations?.vault?.connected ?? false,
+        provider: stored.integrations?.vault?.provider ?? "obsidian",
+        target: stored.integrations?.vault?.target,
+      },
     },
   };
 }

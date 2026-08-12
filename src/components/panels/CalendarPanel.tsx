@@ -40,7 +40,7 @@ export function CalendarPanel({ dense = false }: { dense?: boolean }) {
     0,
   );
 
-  if (!state.integrations.google.connected) {
+  if (!state.integrations?.google.connected) {
     return (
       <div className="panel flex flex-col items-center gap-4 px-6 py-10 text-center">
         <div className="flex size-12 items-center justify-center rounded-full warm-wash">
@@ -147,7 +147,7 @@ export function CalendarPanel({ dense = false }: { dense?: boolean }) {
       </div>
 
       <p className="text-[0.7rem] text-muted-foreground">
-        Synced as {state.integrations.google.email} ·{" "}
+        Synced as {state.integrations?.google.email ?? "unknown"} ·{" "}
         <button
           className="underline underline-offset-2 hover:text-foreground"
           onClick={() => setIntegrations({ google: { connected: false } })}

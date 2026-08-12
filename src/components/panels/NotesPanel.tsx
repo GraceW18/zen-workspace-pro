@@ -5,6 +5,7 @@ import { cn } from "@/lib/utils";
 
 export function NotesPanel({ dense = false }: { dense?: boolean }) {
   const { state, saveNote, removeNote } = useFocus();
+  const vault = state.integrations?.vault ?? { connected: false, provider: "obsidian" as const };
   const [activeId, setActiveId] = useState<string | null>(state.notes[0]?.id ?? null);
   const active = state.notes.find((n) => n.id === activeId) ?? null;
   const [draft, setDraft] = useState<Note | null>(active);
@@ -85,13 +86,13 @@ export function NotesPanel({ dense = false }: { dense?: boolean }) {
             <div className="flex items-center gap-2">
               <button
                 onClick={() =>
-                  commit({ syncedTo: state.integrations.vault.provider })
+                  commit({ syncedTo: vault.provider })
                 }
-                disabled={!state.integrations.vault.connected}
+                disabled={!vault.connected}
                 className="flex items-center gap-1.5 rounded-full border border-border px-3 py-1 text-[0.7rem] text-muted-foreground transition-colors hover:text-foreground disabled:opacity-40"
               >
                 <UploadCloud className="size-3.5" />
-                Push to {state.integrations.vault.provider}
+                Push to {vault.provider}
               </button>
               <button
                 onClick={() => {
