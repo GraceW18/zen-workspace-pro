@@ -1,23 +1,30 @@
 // Zhuoton background service worker (MV3).
 // Owns the pomodoro clock and the site shield so both survive tab changes.
 
-// Load shared origin config (APP_ORIGIN) from config.js. importScripts
-// is the only way to share a classic script inside a service worker.
+// Load the shared types & defaults module. The JSDoc typedefs in there
+// are the canonical shapes for everything that crosses the
+// chrome.storage.local boundary — the webapp's src/lib/shared-types.ts
+// is a hand-mirror kept in sync. Adding or renaming a shared field
+// should touch both files in the same commit.
+importScripts("lib/shared-types.js");
 importScripts("config.js");
 
+const {
+  SHIELD_DEFAULTS,
+  TIMER_FIELDS,
+} = globalThis.ZHUOTON_SHARED;
+
+// Defaults the extension seeds for the FULL timerState (timer-only
+// fields) on first install. SHIELD_DEFAULTS from the shared module
+// covers the shared shield fields — those merge in via the spread
+// below. Both halves are pulled from the shared module so adding a
+// new timer field or a new shield field is a one-file change.
+const { TIMER_DEFAULTS: TIMER_DEFAULTS_VALUES } = globalThis.ZHUOTON_SHARED;
 const DEFAULTS = {
-  mode: "focus",
-  running: false,
-  endsAt: null,
-  pausedRemaining: null,
-  focusMinutes: 25,
-  shortMinutes: 5,
-  longMinutes: 20,
-  roundsBeforeLong: 4,
-  completedRounds: 0,
-  blockDuringFocusOnly: true,
-  blocked: [],
-  history: {},
+  ...Object.fromEntries(
+    TIMER_FIELDS.map((k) => [k, TIMER_DEFAULTS_VALUES[k]]),
+  ),
+  ...SHIELD_DEFAULTS,
 };
 
 async function getState() {
@@ -32,13 +39,14 @@ async function getState() {
 async function setState(patch) {
   const current = await getState();
   const next = { ...current, ...patch };
-  // Timer-specific fields go to timerState (shared with web app)
-  const timerFields = ["mode","running","endsAt","pausedRemaining",
-    "focusMinutes","shortMinutes","longMinutes","roundsBeforeLong","completedRounds"];
+  // Timer-specific fields go to timerState (shared with web app);
+  // everything else goes to appState. The membership test is the
+  // SHARED module's TIMER_FIELDS list — adding a new timer field to
+  // the shared module is now enough; no edit to background.js.
   const timerState = {};
   const appState = {};
   for (const [k, v] of Object.entries(next)) {
-    if (timerFields.includes(k)) timerState[k] = v;
+    if (TIMER_FIELDS.includes(k)) timerState[k] = v;
     else appState[k] = v;
   }
   await chrome.storage.local.set({ timerState, appState });

@@ -25,8 +25,10 @@ import {
   hydrateAppState,
   logStorageDiagnostic,
 } from "./app-store";
+import type { BlockedSite } from "./shared-types";
 
 export type { TimerMode } from  "./timer-store";
+export type { BlockedSite } from "./shared-types";
 
 export type Todo = {
   id: string;
@@ -36,13 +38,6 @@ export type Todo = {
   createdAt: string;
   estimate: number; // pomodoros
   source?: "local" | "obsidian" | "notion";
-};
-
-export type BlockedSite = {
-  id: string;
-  host: string;
-  enabled: boolean;
-  strict: boolean;
 };
 
 export type Note = {

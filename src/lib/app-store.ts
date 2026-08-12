@@ -29,13 +29,19 @@
 //     depend on)
 
 import type { TimerState } from "./timer-store";
-// Mirror of extension/background.js:4 DEFAULTS — keep the surface schema in
-// sync. The webapp's focus-store.tsx adds richer fields (todos, notes,
-// events, integrations, background) on top of this minimal set; the
-// extension only writes the fields it knows about and ignores the rest.
+import type { BlockedSite } from "./shared-types";
+
+// Re-export the shared typedefs so existing imports from app-store
+// (e.g. the webapp's panel components) keep resolving. The canonical
+// shape lives in extension/lib/shared-types.js; this file's `import
+// type` line above pulls the TS projection from src/lib/shared-types.ts.
+export type { BlockedSite } from "./shared-types";
+
+/** @deprecated Use BlockedSite from "./shared-types" instead. Kept
+ *  for one release so existing imports compile unchanged. */
 export interface ShieldConfig {
   blockDuringFocusOnly: boolean;
-  blocked: { id: string; host: string; enabled: boolean; strict: boolean }[];
+  blocked: BlockedSite[];
   history: Record<string, number>; // yyyy-mm-dd -> focus minutes
 }
 
@@ -44,8 +50,8 @@ export interface AppState {
   // and shapes here; everything below is webapp-only and ignored by the
   // extension's background worker.
   blockDuringFocusOnly: boolean;
-  blocked: ShieldConfig["blocked"];
-  history: ShieldConfig["history"];
+  blocked: BlockedSite[];
+  history: Record<string, number>;
   // Webapp-only — extension doesn't touch these.
   settings: {
     focusMinutes: number;
