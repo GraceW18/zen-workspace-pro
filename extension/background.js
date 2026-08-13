@@ -242,4 +242,135 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
 
 chrome.runtime.onInstalled.addListener(async () => {
   await setState({});
+  // PRD §8.2.3 (background sync) — keep the calendar event cache warm
+  // even when no panel/popup is open. The alarm period is 2 minutes,
+  // which is short enough that opening the panel after a few minutes
+  // away usually shows the latest events from cache without a visible
+  // fetch spinner. The fetch is silent (non-interactive) so a user
+  // who's revoked the grant just gets `status: "expired"` reflected
+  // in storage rather than a consent screen.
+  chrome.alarms.create("zhuoton-calendar-sync", { periodInMinutes: 2 });
+});
+
+// Background calendar sync — runs from chrome.alarms so the workspace
+// tab / popup doesn't have to be open for the cache to stay current.
+// PRD §8.2.3 specifically calls out the "I added an event in Google
+// Calendar, opened the panel, and it wasn't there yet" path as the
+// number-one integration-stability complaint; this is the fix.
+async function syncCalendarInBackground() {
+  try {
+    const { appState } = await chrome.storage.local.get("appState");
+    if (!appState?.integrations?.google?.connected) return;
+    const google = appState.integrations.google;
+    const selectedCalendars = google.selectedCalendars;
+    if (!selectedCalendars || selectedCalendars.length === 0) return;
+
+    // Silent token — never pops a consent screen. If it's gone, that
+    // itself is the expiry signal, so we mark status="expired" in
+    // storage and let the page's useFocus + onChanged listener pick
+    // it up and show the "Reconnect" affordance.
+    const token = await new Promise((resolve) => {
+      chrome.identity.getAuthToken({ interactive: false }, (result) => {
+        if (chrome.runtime.lastError || !result) {
+          resolve(null);
+          return;
+        }
+        resolve(typeof result === "string" ? result : result.token);
+      });
+    });
+    if (!token) {
+      if (google.status !== "expired") {
+        await chrome.storage.local.set({
+          appState: {
+            ...appState,
+            integrations: {
+              ...appState.integrations,
+              google: { ...google, status: "expired" },
+            },
+          },
+        });
+      }
+      return;
+    }
+
+    // Same time window the page uses (today − 1 day .. today + 6 days)
+    // so the events we cache here match what CalendarPanel would fetch
+    // on a cold open. A 401 anywhere flips the whole batch to "expired"
+    // rather than a partial state.
+    const now = Date.now();
+    const timeMin = new Date(now - 24 * 60 * 60 * 1000).toISOString();
+    const timeMax = new Date(now + 7 * 24 * 60 * 60 * 1000).toISOString();
+    const params = new URLSearchParams({
+      timeMin,
+      timeMax,
+      singleEvents: "true",
+      orderBy: "startTime",
+      maxResults: "50",
+    });
+
+    const results = await Promise.all(
+      selectedCalendars.map(async (cal) => {
+        const res = await fetch(
+          `https://www.googleapis.com/calendar/v3/calendars/${encodeURIComponent(cal.id)}/events?${params.toString()}`,
+          { headers: { Authorization: `Bearer ${token}` } },
+        );
+        if (res.status === 401) return { expired: true };
+        if (!res.ok) return { events: [] };
+        const data = await res.json();
+        const items = Array.isArray(data.items) ? data.items : [];
+        const events = items
+          .filter((e) => e && e.start && e.start.dateTime && e.end && e.end.dateTime)
+          .map((e) => ({
+            id: e.id,
+            title: e.summary || "(untitled)",
+            start: e.start.dateTime,
+            end: e.end.dateTime,
+            calendar: cal.label,
+            ...(e.location !== undefined ? { location: e.location } : {}),
+            calendarId: cal.id,
+          }));
+        return { events };
+      }),
+    );
+
+    if (results.some((r) => r.expired)) {
+      if (google.status !== "expired") {
+        await chrome.storage.local.set({
+          appState: {
+            ...appState,
+            integrations: {
+              ...appState.integrations,
+              google: { ...google, status: "expired" },
+            },
+          },
+        });
+      }
+      return;
+    }
+
+    const events = results
+      .flatMap((r) => r.events)
+      .sort((a, b) => +new Date(a.start) - +new Date(b.start));
+
+    await chrome.storage.local.set({
+      appState: {
+        ...appState,
+        events,
+        integrations: {
+          ...appState.integrations,
+          google: { ...google, lastSyncedAt: new Date().toISOString() },
+        },
+      },
+    });
+  } catch (e) {
+    // Swallow — the alarm will fire again in 2 minutes. No reason to
+    // spam the user or the service-worker console for a transient
+    // network blip; the next successful tick will reconcile.
+  }
+}
+
+chrome.alarms.onAlarm.addListener((alarm) => {
+  if (alarm.name === "zhuoton-calendar-sync") {
+    void syncCalendarInBackground();
+  }
 });
