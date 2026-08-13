@@ -1,4 +1,4 @@
-import { useRef } from "react";
+import { useRef, useState } from "react";
 import { ImageUp, Trash2 } from "lucide-react";
 import { useFocus } from "@/lib/focus-store";
 import { cn } from "@/lib/utils";
@@ -12,14 +12,30 @@ const PRESETS = [
   { id: "rain", label: "Rain", src: rain },
 ];
 
+// PRD §10.2 — max file size 15MB, enforced client-side before upload with
+// a clear inline message if exceeded (not a silent failure). Without this
+// check, an oversized data URL reaches writeAppState() and blows the
+// chrome.storage.local / localStorage quota there instead (audit §4/§9).
+const MAX_BACKGROUND_BYTES = 15 * 1024 * 1024;
+
 export function AmbiencePanel() {
   const { state, setBackground, setSettings } = useFocus();
   const fileRef = useRef<HTMLInputElement>(null);
   const background = state.background ?? null;
+  const [uploadError, setUploadError] = useState<string | null>(null);
 
   const onFile = (file?: File) => {
     if (!file) return;
+    setUploadError(null);
+    if (file.size > MAX_BACKGROUND_BYTES) {
+      setUploadError(
+        `"${file.name}" is ${(file.size / (1024 * 1024)).toFixed(1)}MB — backgrounds are capped at 15MB. Try a smaller file.`,
+      );
+      if (fileRef.current) fileRef.current.value = "";
+      return;
+    }
     const reader = new FileReader();
+    reader.onerror = () => setUploadError(`Couldn't read "${file.name}". Try a different file.`);
     reader.onload = () => setBackground(String(reader.result));
     reader.readAsDataURL(file);
   };
@@ -79,6 +95,11 @@ export function AmbiencePanel() {
             onChange={(e) => onFile(e.target.files?.[0])}
           />
         </div>
+        {uploadError && (
+          <p className="mt-2 text-xs text-destructive" role="alert">
+            {uploadError}
+          </p>
+        )}
         <label className="mt-4 block text-xs text-muted-foreground">
           Scrim strength · {state.settings.ambientOpacity}%
           <input

@@ -25,8 +25,10 @@ import {
   hydrateAppState,
   logStorageDiagnostic,
 } from "./app-store";
+import type { BlockedSite } from "./shared-types";
 
 export type { TimerMode } from  "./timer-store";
+export type { BlockedSite } from "./shared-types";
 
 export type Todo = {
   id: string;
@@ -36,13 +38,6 @@ export type Todo = {
   createdAt: string;
   estimate: number; // pomodoros
   source?: "local" | "obsidian" | "notion";
-};
-
-export type BlockedSite = {
-  id: string;
-  host: string;
-  enabled: boolean;
-  strict: boolean;
 };
 
 export type Note = {
@@ -73,9 +68,14 @@ export type Settings = {
   ambientOpacity: number;
 };
 
+// Kept in sync by hand with AppState["integrations"] in app-store.ts —
+// audit §7/PRD §8.2.1: both sides must agree on this shape. `status`
+// carries the "expired" state that a plain `connected` boolean can't
+// represent (needed for the reconnect-vs-connect distinction below).
+export type IntegrationStatus = "disconnected" | "connected" | "expired";
 export type Integrations = {
-  google: { connected: boolean; email?: string };
-  vault: { connected: boolean; provider: "obsidian" | "notion"; target?: string };
+  google: { connected: boolean; status: IntegrationStatus; email?: string };
+  vault: { connected: boolean; status: IntegrationStatus; provider: "obsidian" | "notion"; target?: string };
 };
 
 type AppState = {
@@ -134,8 +134,8 @@ const initialAppState: AppState = {
   history: {},
   background: null,
   integrations: {
-    google: { connected: false },
-    vault: { connected: false, provider: "obsidian" },
+    google: { connected: false, status: "disconnected" },
+    vault: { connected: false, status: "disconnected", provider: "obsidian" },
   },
 };
 
