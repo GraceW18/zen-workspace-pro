@@ -53,8 +53,15 @@ export type CalEvent = {
   title: string;
   start: string; // ISO
   end: string; // ISO
-  calendar: "Work" | "Personal" | "Focus";
+  // Was a closed "Work" | "Personal" | "Focus" union sized for mock data.
+  // PRD §8.2.1 requires picking from the user's actual Google calendars
+  // ("Classes", "Personal", excluding a noisy shared work calendar) —
+  // arbitrary names the product doesn't control, so this has to be a
+  // plain string. CalendarPanel's CAL_COLOR map falls back to a default
+  // accent for any name it doesn't recognize.
+  calendar: string;
   location?: string;
+  calendarId?: string; // Google's calendar id, if synced — not shown, used for re-fetch/dedupe
 };
 
 export type Settings = {
@@ -74,7 +81,14 @@ export type Settings = {
 // represent (needed for the reconnect-vs-connect distinction below).
 export type IntegrationStatus = "disconnected" | "connected" | "expired";
 export type Integrations = {
-  google: { connected: boolean; status: IntegrationStatus; email?: string };
+  google: {
+    connected: boolean;
+    status: IntegrationStatus;
+    email?: string;
+    name?: string;
+    selectedCalendars?: { id: string; label: string }[];
+    lastSyncedAt?: string;
+  };
   vault: { connected: boolean; status: IntegrationStatus; provider: "obsidian" | "notion"; target?: string };
 };
 
@@ -167,6 +181,10 @@ type Ctx = {
   removeNote: (id: string) => void;
   setBackground: (data: string | null) => void;
   setIntegrations: (p: Partial<Integrations>) => void;
+  // Real Google Calendar sync (PRD §8) writes fetched events here,
+  // replacing whatever was there wholesale — a Calendar API response is
+  // already the full current picture for the fetched window, not a diff.
+  setEvents: (events: CalEvent[]) => void;
 };
 
 const FocusContext = createContext<Ctx | null>(null);
@@ -499,6 +517,7 @@ export function FocusProvider({ children }: { children: ReactNode }) {
       setBackground: (data) => setAppState((s) => ({ ...s, background: data })),
       setIntegrations: (p) =>
         setAppState((s) => ({ ...s, integrations: { ...s.integrations, ...p } })),
+      setEvents: (events) => setAppState((s) => ({ ...s, events })),
     }),
     [
       state,

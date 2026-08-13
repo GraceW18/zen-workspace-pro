@@ -1,21 +1,211 @@
-import { useMemo, useState } from "react";
-import { AlertTriangle, CalendarDays, Link2, MapPin } from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { AlertTriangle, CalendarDays, Link2, Loader2, MapPin } from "lucide-react";
 import { useFocus } from "@/lib/focus-store";
 import { cn } from "@/lib/utils";
+import {
+  connectGoogle,
+  disconnectGoogle,
+  fetchEventsForSelectedCalendars,
+  getSilentToken,
+  listCalendars,
+  GoogleAuthError,
+} from "@/lib/google-calendar";
+
+// PRD §8.3 — "Calendar data is cached locally with a TTL and refreshed
+// silently in the background — the Today strip must render instantly
+// from cache on popup open, never block on a network call."
+//
+// PRD §8.2.3 (the "feels live" addendum) bumps that to a 60s TTL plus
+// tab-visibility / window-focus triggers, because a 5-minute wait for
+// "I just added an event in Google Calendar" is the #1 reason users
+// think the integration is broken and reach for disconnect/reconnect.
+const SYNC_TTL_MS = 60 * 1000;
+// How often the in-panel interval re-evaluates whether the cache is
+// stale. Kept short (30s) so the moment the 60s TTL elapses, the next
+// sync fires within at most 30s without needing a tab switch.
+const SYNC_TICK_MS = 30 * 1000;
 
 const CAL_COLOR: Record<string, string> = {
   Work: "var(--chart-4)",
   Personal: "var(--sage)",
   Focus: "var(--ochre)",
 };
+// PRD §8.2.4 — "Maximum of one accent color for events by default" once
+// real calendars (arbitrary names) are connected, rather than guessing
+// per-name colors the way the 3 mock calendars could.
+const DEFAULT_CAL_COLOR = "var(--ochre)";
 
 function timeLabel(iso: string) {
   return new Date(iso).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
 }
 
 export function CalendarPanel({ dense = false }: { dense?: boolean }) {
-  const { state, setIntegrations } = useFocus();
+  const { state, setIntegrations, setEvents } = useFocus();
   const [offset, setOffset] = useState(0);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const google = state.integrations?.google;
+  const googleExpired = google?.status === "expired";
+
+  // Keep a live ref to the latest `google` so async paths (syncEvents,
+  // handleConnect) that captured a stale `google` at render time can
+  // still spread the freshest values when calling setIntegrations.
+  // Without this, the `...google!` spread in syncEvents wipes the
+  // name+email that handleConnect just set, causing the panel to
+  // flicker between "Synced as <name>" / "Synced as <email>" / "your
+  // Google account" as each stale-closure call overwrites the others.
+  const googleRef = useRef(google);
+  googleRef.current = google;
+
+  // Fetch (or refresh) events for the currently-connected calendars.
+  // Shared by: the initial connect, the 5-min background refresh below,
+  // and a 401 recovery path — one function, one place that decides what
+  // "stale but usable" (PRD §12.1's phrase, same principle applies here)
+  // means for calendar data specifically.
+  const syncEvents = async (token: string) => {
+    const calendars =
+      googleRef.current?.selectedCalendars && googleRef.current.selectedCalendars.length > 0
+        ? googleRef.current.selectedCalendars
+        : null;
+    let targets = calendars;
+    if (!targets) {
+      // No explicit selection yet — resolve to the primary calendar so
+      // there's something to show immediately; PRD §8.2.1's calendar
+      // picker for additional calendars is a settings-surface concern,
+      // not something this fetch call should block on.
+      const list = await listCalendars(token);
+      const primary = list.find((c) => c.primary) ?? list[0];
+      targets = primary ? [{ id: primary.id, label: primary.summary || "Calendar" }] : [];
+      if (targets.length > 0) {
+        // Spread the *latest* google (via the ref), not the closure-
+        // captured one — see the googleRef comment above. Spreading a
+        // stale `google!` here would wipe the name/email that
+        // handleConnect just set.
+        setIntegrations({ google: { ...(googleRef.current ?? { connected: true, status: "connected" }), selectedCalendars: targets } });
+      }
+    }
+    const fetched = await fetchEventsForSelectedCalendars(token, targets);
+    setEvents(fetched);
+    setIntegrations({ google: { ...(googleRef.current ?? { connected: true, status: "connected" }), status: "connected", lastSyncedAt: new Date().toISOString() } });
+  };
+
+  const handleConnect = async () => {
+    setError(null);
+    setBusy(true);
+    try {
+      const { token, email, name } = await connectGoogle();
+      // Set name+email up front, in a single state write, so the panel
+      // never paints an intermediate "name only" or "email only" frame
+      // between this call and the syncEvents completion below.
+      setIntegrations({
+        google: {
+          connected: true,
+          status: "connected",
+          ...(email ? { email } : {}),
+          ...(name ? { name } : {}),
+        },
+      });
+      await syncEvents(token);
+    } catch (e) {
+      if (e instanceof GoogleAuthError && e.kind === "token-expired") {
+        setIntegrations({ google: { ...(google ?? { connected: false, status: "disconnected" }), status: "expired" } });
+      } else if (e instanceof GoogleAuthError) {
+        setError(
+          e.kind === "no-identity-api"
+            ? "Google sign-in needs the installed extension — open this from the toolbar or workspace tab."
+            : e.kind === "consent-declined"
+              ? "Sign-in was closed before finishing. Try again when you're ready."
+              : "Couldn't reach Google. Check your connection and try again.",
+        );
+      } else {
+        setError("Something went wrong connecting Google Calendar.");
+      }
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  // Manual refresh — bypasses the staleness check so the user can force
+  // a re-sync from the button. Returns the same Promise the effect
+  // awaits so the button's spinner can track it.
+  const refreshNow = useCallback(async (): Promise<void> => {
+    if (!google?.connected || googleExpired) return;
+    setBusy(true);
+    try {
+      const token = await getSilentToken();
+      if (!token) {
+        setIntegrations({ google: { ...google, status: "expired" } });
+        return;
+      }
+      await syncEvents(token);
+    } catch (e) {
+      if (e instanceof GoogleAuthError && e.kind === "token-expired") {
+        setIntegrations({ google: { ...google, status: "expired" } });
+      }
+      // network errors: keep the stale-but-usable cache per the same
+      // PRD §12.1 principle the background refresh uses.
+    } finally {
+      setBusy(false);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [google?.connected, googleExpired, google?.selectedCalendars]);
+
+  // Background refresh: on mount (if connected), on tab visibility
+  // change to "visible" (user comes back from Google Calendar), on
+  // window focus, on every SYNC_TICK_MS tick once the SYNC_TTL_MS
+  // threshold has elapsed, and on manual button press.
+  //
+  // Uses the silent (non-interactive) token path — this must never pop
+  // a consent screen on its own; if the silent path can't get a token,
+  // that itself is the 401/expiry signal.
+  useEffect(() => {
+    if (!google?.connected || googleExpired) return;
+    let cancelled = false;
+
+    const refreshIfStale = async () => {
+      const stale =
+        !google.lastSyncedAt ||
+        Date.now() - new Date(google.lastSyncedAt).getTime() > SYNC_TTL_MS;
+      if (!stale) return;
+      await refreshNow();
+    };
+
+    // visibilitychange covers the most common case: user opens Google
+    // Calendar in another tab to add an event, then switches back to
+    // the workspace. Always force a refresh on that transition, even
+    // if our cache is technically <60s old, because the user's mental
+    // model is "I just did something, the panel should reflect it now".
+    const onVisibility = () => {
+      if (!cancelled && document.visibilityState === "visible") {
+        refreshNow();
+      }
+    };
+    // focus is the same idea for users who keep the workspace open in
+    // a window and tab over to Calendar. focus is a no-op in the
+    // visibilitychange case, so there's no double-fetch in practice.
+    const onFocus = () => {
+      if (!cancelled) refreshNow();
+    };
+
+    refreshNow();
+    document.addEventListener("visibilitychange", onVisibility);
+    window.addEventListener("focus", onFocus);
+    const id = window.setInterval(refreshIfStale, SYNC_TICK_MS);
+    return () => {
+      cancelled = true;
+      document.removeEventListener("visibilitychange", onVisibility);
+      window.removeEventListener("focus", onFocus);
+      window.clearInterval(id);
+    };
+    // Re-run when connection state changes; lastSyncedAt is intentionally
+    // NOT a dependency here — refreshIfStale reads it fresh each tick
+    // via the `google` closure captured at effect-setup time, and this
+    // effect's own job is "connected → start polling", not "resync on
+    // every timestamp write" (which would tear down/rebuild the interval
+    // on every successful sync).
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [google?.connected, googleExpired, refreshNow]);
 
   const day = useMemo(() => {
     const d = new Date();
@@ -39,9 +229,6 @@ export function CalendarPanel({ dense = false }: { dense?: boolean }) {
     (acc, e) => acc + (+new Date(e.end) - +new Date(e.start)) / 60000,
     0,
   );
-
-  const google = state.integrations?.google;
-  const googleExpired = google?.status === "expired";
 
   if (!google?.connected || googleExpired) {
     return (
@@ -72,20 +259,23 @@ export function CalendarPanel({ dense = false }: { dense?: boolean }) {
           </p>
         </div>
         <button
-          onClick={() =>
-            setIntegrations({
-              google: { connected: true, status: "connected", email: google?.email ?? "you@studio.com" },
-            })
-          }
+          onClick={handleConnect}
+          disabled={busy}
           className={cn(
-            "flex items-center gap-2 rounded-full px-5 py-2.5 text-sm font-semibold",
+            "flex items-center gap-2 rounded-full px-5 py-2.5 text-sm font-semibold disabled:opacity-60",
             googleExpired
               ? "bg-destructive text-destructive-foreground"
               : "bg-primary text-primary-foreground",
           )}
         >
-          <Link2 className="size-4" /> {googleExpired ? "Reconnect Google Calendar" : "Connect Google Calendar"}
+          {busy ? <Loader2 className="size-4 animate-spin" /> : <Link2 className="size-4" />}
+          {busy ? "Connecting…" : googleExpired ? "Reconnect Google Calendar" : "Connect Google Calendar"}
         </button>
+        {error && (
+          <p className="flex items-center gap-1.5 text-xs text-destructive" role="alert">
+            <AlertTriangle className="size-3.5" /> {error}
+          </p>
+        )}
         <p className="text-[0.7rem] text-muted-foreground">
           Read-only access. Events stay on your device.
         </p>
@@ -130,20 +320,23 @@ export function CalendarPanel({ dense = false }: { dense?: boolean }) {
 
       <div className="space-y-2">
         {events.map((e) => {
-          const past = +new Date(e.end) < Date.now();
           const now = +new Date(e.start) <= Date.now() && +new Date(e.end) >= Date.now();
           return (
             <div
               key={e.id}
               className={cn(
-                "flex gap-3 rounded-xl border border-border/70 bg-surface px-3 py-3 transition-opacity",
-                past && "opacity-45",
+                // All Google Calendar event cards stay fully solid — we
+                // used to fade past events to opacity-45, but it made
+                // the "this morning's meetings" half of the day view
+                // look broken/dimmed. The "now" highlight is enough
+                // affordance for what's currently happening.
+                "flex gap-3 rounded-xl border border-border/70 bg-surface px-3 py-3",
                 now && "border-primary/60",
               )}
             >
               <span
                 className="mt-1 w-1 shrink-0 rounded-full"
-                style={{ backgroundColor: CAL_COLOR[e.calendar] }}
+                style={{ backgroundColor: CAL_COLOR[e.calendar] ?? DEFAULT_CAL_COLOR }}
               />
               <div className="min-w-0 flex-1">
                 <p className="truncate text-sm">{e.title}</p>
@@ -172,14 +365,31 @@ export function CalendarPanel({ dense = false }: { dense?: boolean }) {
         )}
       </div>
 
-      <p className="text-[0.7rem] text-muted-foreground">
-        Synced as {state.integrations?.google.email ?? "unknown"} ·{" "}
-        <button
-          className="underline underline-offset-2 hover:text-foreground"
-          onClick={() => setIntegrations({ google: { connected: false, status: "disconnected" } })}
-        >
-          disconnect
-        </button>
+      <p className="flex items-center gap-2 text-[0.7rem] text-muted-foreground">
+        <span>
+          Syncing to {state.integrations?.google.email || "your Google account"} ·{" "}
+          <button
+            className="underline underline-offset-2 hover:text-foreground"
+            onClick={() => void refreshNow()}
+            title="Fetch the latest events from Google Calendar now"
+          >
+            refresh
+          </button>
+          {" · "}
+          <button
+            className="underline underline-offset-2 hover:text-foreground"
+            onClick={async () => {
+              const token = await getSilentToken();
+              if (token) await disconnectGoogle(token);
+              setIntegrations({ google: { connected: false, status: "disconnected" } });
+              // Clear the cached events too — a disconnected calendar
+              // shouldn't keep showing a stale day view that looks live.
+              setEvents([]);
+            }}
+          >
+            disconnect
+          </button>
+        </span>
       </p>
     </div>
   );

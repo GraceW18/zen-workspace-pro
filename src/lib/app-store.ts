@@ -65,7 +65,19 @@ export interface AppState {
   };
   todos: { id: string; title: string; done: boolean; tags: string[]; createdAt: string; estimate: number; source?: "local" | "obsidian" | "notion" }[];
   notes: { id: string; title: string; body: string; updatedAt: string; syncedTo?: "obsidian" | "notion" | null }[];
-  events: { id: string; title: string; start: string; end: string; calendar: "Work" | "Personal" | "Focus"; location?: string }[];
+  events: {
+    id: string;
+    title: string;
+    start: string;
+    end: string;
+    // Was "Work" | "Personal" | "Focus" (fit only mock data). Real
+    // Google calendars (PRD §8.2.1) have arbitrary user-chosen names —
+    // kept as `string` here to match focus-store.tsx's CalEvent, which
+    // this type must mirror by hand (see file header comment).
+    calendar: string;
+    location?: string;
+    calendarId?: string;
+  }[];
   background: string | null;
   integrations: {
     // PRD §8.2.1 — "a clear, calm re-auth prompt appears only if a token
@@ -80,7 +92,20 @@ export interface AppState {
     //                    show a reconnect prompt, do not silently drop
     //                    back to "disconnected" so the UI can say
     //                    "reconnect" instead of "connect"
-    google: { connected: boolean; status: "disconnected" | "connected" | "expired"; email?: string };
+    google: {
+      connected: boolean;
+      status: "disconnected" | "connected" | "expired";
+      email?: string;
+      // PRD §8.2.1 "not all-or-nothing" — which of the user's Google
+      // calendars to show. Undefined/empty means "use primary only",
+      // resolved lazily on first successful list fetch rather than
+      // forced at connect time.
+      selectedCalendars?: { id: string; label: string }[];
+      // PRD §8.3 — 5-minute cache TTL for the Today strip; this is the
+      // timestamp the client checks against before deciding to hit the
+      // network again vs. render straight from state.events.
+      lastSyncedAt?: string;
+    };
     vault: {
       connected: boolean;
       status: "disconnected" | "connected" | "expired";
@@ -247,7 +272,20 @@ export function hydrateAppState(stored: AppState | null): AppState {
         status:
           stored.integrations?.google?.status ??
           (stored.integrations?.google?.connected ? "connected" : "disconnected"),
-        email: stored.integrations?.google?.email,
+        // exactOptionalPropertyTypes: an optional field typed `email?:
+        // string` rejects an explicit `email: undefined` — it must be
+        // either a real string or the key must be absent entirely. The
+        // conditional spreads below give "absent" instead of
+        // "present-but-undefined" whenever the source value is missing.
+        ...(stored.integrations?.google?.email !== undefined
+          ? { email: stored.integrations.google.email }
+          : {}),
+        ...(stored.integrations?.google?.selectedCalendars !== undefined
+          ? { selectedCalendars: stored.integrations.google.selectedCalendars }
+          : {}),
+        ...(stored.integrations?.google?.lastSyncedAt !== undefined
+          ? { lastSyncedAt: stored.integrations.google.lastSyncedAt }
+          : {}),
       },
       vault: {
         connected: stored.integrations?.vault?.connected ?? false,
@@ -255,7 +293,9 @@ export function hydrateAppState(stored: AppState | null): AppState {
           stored.integrations?.vault?.status ??
           (stored.integrations?.vault?.connected ? "connected" : "disconnected"),
         provider: stored.integrations?.vault?.provider ?? "obsidian",
-        target: stored.integrations?.vault?.target,
+        ...(stored.integrations?.vault?.target !== undefined
+          ? { target: stored.integrations.vault.target }
+          : {}),
       },
     },
   };
