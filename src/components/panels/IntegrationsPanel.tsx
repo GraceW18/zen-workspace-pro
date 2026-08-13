@@ -1,6 +1,8 @@
-import { AlertTriangle, Check, CalendarDays, Database, Link2 } from "lucide-react";
+import { useState } from "react";
+import { AlertTriangle, Check, CalendarDays, Database, Link2, Loader2 } from "lucide-react";
 import { useFocus } from "@/lib/focus-store";
 import { cn } from "@/lib/utils";
+import { connectGoogle, disconnectGoogle, getSilentToken, GoogleAuthError } from "@/lib/google-calendar";
 
 export function IntegrationsPanel() {
   const { state, setIntegrations, update } = useFocus();
@@ -12,6 +14,51 @@ export function IntegrationsPanel() {
   // silent failure or a generic "Connect" that hides that this used to work.
   const googleExpired = google.status === "expired";
   const vaultExpired = vault.status === "expired";
+  const [googleBusy, setGoogleBusy] = useState(false);
+  const [googleError, setGoogleError] = useState<string | null>(null);
+
+  const handleGoogleClick = async () => {
+    setGoogleError(null);
+    if (google.connected && !googleExpired) {
+      // Disconnecting: revoke the token, then clear local state. We
+      // don't have the raw token here (it's not persisted to appState —
+      // see google-calendar.ts's header comment on why) so we re-request
+      // it silently first; if that fails we just clear local state
+      // anyway, since the goal is "app forgets it's connected" and a
+      // best-effort revoke, not a hard dependency on revoke succeeding.
+      setGoogleBusy(true);
+      try {
+        const token = await getSilentToken();
+        if (token) await disconnectGoogle(token);
+      } finally {
+        setGoogleBusy(false);
+        setIntegrations({ google: { connected: false, status: "disconnected" } });
+      }
+      return;
+    }
+    // First connect, or reconnect after expiry — both go through the
+    // same interactive flow; Chrome only shows the consent screen if
+    // there isn't already a valid cached grant.
+    setGoogleBusy(true);
+    try {
+      const { email } = await connectGoogle();
+      setIntegrations({ google: { connected: true, status: "connected", ...(email ? { email } : {}) } });
+    } catch (e) {
+      if (e instanceof GoogleAuthError) {
+        if (e.kind === "no-identity-api") {
+          setGoogleError("Google sign-in needs the installed extension — open this from the toolbar or the workspace tab, not a bare preview.");
+        } else if (e.kind === "consent-declined") {
+          setGoogleError("Sign-in was closed before finishing. Try again when you're ready.");
+        } else {
+          setGoogleError("Couldn't reach Google. Check your connection and try again.");
+        }
+      } else {
+        setGoogleError("Something went wrong connecting Google Calendar.");
+      }
+    } finally {
+      setGoogleBusy(false);
+    }
+  };
 
   const importTasks = () => {
     const provider = vault.provider;
@@ -49,20 +96,10 @@ export function IntegrationsPanel() {
             </p>
           </div>
           <button
-            onClick={() =>
-              setIntegrations({
-                google:
-                  google.connected && !googleExpired
-                    ? { connected: false, status: "disconnected" }
-                    : // Covers both first-connect and reconnect-after-expiry —
-                      // in the real OAuth flow (PRD §8.2.1) this triggers
-                      // chrome.identity.getAuthToken; here it re-establishes
-                      // the sample connection so the reconnect path is testable.
-                      { connected: true, status: "connected", email: google.email ?? "you@studio.com" },
-              })
-            }
+            onClick={handleGoogleClick}
+            disabled={googleBusy}
             className={cn(
-              "shrink-0 rounded-full px-3 py-1.5 text-xs font-medium transition-colors",
+              "flex shrink-0 items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-medium transition-colors disabled:opacity-60",
               googleExpired
                 ? "bg-destructive text-destructive-foreground"
                 : google.connected
@@ -70,10 +107,21 @@ export function IntegrationsPanel() {
                   : "bg-primary text-primary-foreground",
             )}
           >
-            {googleExpired ? "Reconnect" : google.connected ? "Disconnect" : "Connect"}
+            {googleBusy && <Loader2 className="size-3 animate-spin" />}
+            {googleBusy
+              ? "Connecting…"
+              : googleExpired
+                ? "Reconnect"
+                : google.connected
+                  ? "Disconnect"
+                  : "Connect"}
           </button>
         </div>
-        {googleExpired ? (
+        {googleError ? (
+          <p className="flex items-center gap-1.5 text-xs text-destructive" role="alert">
+            <AlertTriangle className="size-3.5" /> {googleError}
+          </p>
+        ) : googleExpired ? (
           <p className="flex items-center gap-1.5 text-xs text-destructive">
             <AlertTriangle className="size-3.5" /> Session expired for {google.email ?? "your account"} — reconnect to resume calendar sync.
           </p>
@@ -171,9 +219,9 @@ export function IntegrationsPanel() {
       </div>
 
       <p className="text-[0.7rem] leading-relaxed text-muted-foreground">
-        This build ships the full product surface with local-first state. Connecting runs the real
-        OAuth handshake in the packaged extension; here it links to a sample workspace so you can
-        walk the whole flow.
+        Google Calendar runs the real OAuth handshake (chrome.identity, read-only calendar.readonly
+        scope) when opened inside the installed extension. Vault sync (Notion/Obsidian) still links
+        to a sample workspace here so you can walk the full flow ahead of PRD §12's build-out.
       </p>
     </div>
   );

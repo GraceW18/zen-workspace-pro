@@ -8,11 +8,18 @@
     "tabs",
     "declarativeNetRequest",
     "alarms",
-    "unlimitedStorage"
+    "unlimitedStorage",
+    "identity"
   ],
   "host_permissions": [
     "https://*.googleapis.com/*"
   ],
+  "oauth2": {
+    "client_id": "278175761038-c1udcs68ftke7mim5cb7su1j0q993k8o.apps.googleusercontent.com",
+    "scopes": [
+      "https://www.googleapis.com/auth/calendar.readonly"
+    ]
+  },
   "action": {
     "default_popup": "popup.html",
     "default_title": "Zhuoton",

@@ -157,6 +157,65 @@ chrome.alarms.onAlarm.addListener(async (alarm) => {
   });
 });
 
+// OAuth relay — the only place in the extension that has access to
+// chrome.identity. The webapp page can't call it directly (not in the
+// extension's origin, not in the content-script API surface), so the
+// content script (webapp-bridge.js) forwards these messages here and we
+// perform the actual getAuthToken / removeCachedAuthToken calls.
+//
+// `interactive: true` is what pops the Google consent screen. We keep
+// the channel open (return true below) so the async identity callback
+// can call sendResponse once Google finishes — otherwise the page-side
+// promise would never resolve.
+function handleConnectGoogle(sendResponse) {
+  try {
+    chrome.identity.getAuthToken({ interactive: true }, (token) => {
+      if (chrome.runtime.lastError || !token) {
+        sendResponse({
+          ok: false,
+          error: chrome.runtime.lastError?.message ?? "No token returned.",
+        });
+        return;
+      }
+      sendResponse({ ok: true, token });
+    });
+  } catch (e) {
+    // Defensive: some Chrome versions throw synchronously if the
+    // oauth2 client_id is misconfigured (e.g. created as "Web
+    // application" instead of "Chrome extension"). Surface that as
+    // a clean error rather than a service-worker crash.
+    sendResponse({ ok: false, error: e instanceof Error ? e.message : String(e) });
+  }
+}
+
+function handleGetSilentToken(sendResponse) {
+  chrome.identity.getAuthToken({ interactive: false }, (token) => {
+    if (chrome.runtime.lastError || !token) {
+      sendResponse({ ok: false });
+      return;
+    }
+    sendResponse({ ok: true, token });
+  });
+}
+
+function handleDisconnectGoogle(token, sendResponse) {
+  if (!token) {
+    sendResponse({ ok: true });
+    return;
+  }
+  chrome.identity.removeCachedAuthToken({ token }, () => {
+    // Best-effort revoke with Google. We don't block on this — the goal
+    // is "the extension forgets the token", which is already done by
+    // removeCachedAuthToken. If the revoke call fails (offline, etc.),
+    // the cached grant will still expire on its own server-side.
+    fetch(
+      `https://oauth2.googleapis.com/revoke?token=${encodeURIComponent(token)}`,
+      { method: "POST" },
+    ).catch(() => {});
+    sendResponse({ ok: true });
+  });
+}
+
 chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
   (async () => {
     if (msg.type === "GET_STATE") sendResponse(await getState());
@@ -164,9 +223,21 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
     else if (msg.type === "STOP") sendResponse(await stopTimer());
     else if (msg.type === "PATCH") sendResponse(await setState(msg.patch));
     else if (msg.type === "GET_EXTENSION_ID") sendResponse(chrome.runtime.id);
+    else if (msg.type === "CONNECT_GOOGLE") {
+      handleConnectGoogle(sendResponse);
+      return; // async — keep channel open via the outer `return true`
+    }
+    else if (msg.type === "GET_SILENT_TOKEN") {
+      handleGetSilentToken(sendResponse);
+      return;
+    }
+    else if (msg.type === "DISCONNECT_GOOGLE") {
+      handleDisconnectGoogle(msg.token, sendResponse);
+      return;
+    }
     else sendResponse(null);
   })();
-  return true;
+  return true; // keep the message channel open for async sendResponse
 });
 
 chrome.runtime.onInstalled.addListener(async () => {
