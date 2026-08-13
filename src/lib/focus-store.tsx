@@ -85,6 +85,7 @@ export type Integrations = {
     connected: boolean;
     status: IntegrationStatus;
     email?: string;
+    name?: string;
     selectedCalendars?: { id: string; label: string }[];
     lastSyncedAt?: string;
   };

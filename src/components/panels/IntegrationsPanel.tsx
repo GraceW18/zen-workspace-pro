@@ -41,8 +41,15 @@ export function IntegrationsPanel() {
     // there isn't already a valid cached grant.
     setGoogleBusy(true);
     try {
-      const { email } = await connectGoogle();
-      setIntegrations({ google: { connected: true, status: "connected", ...(email ? { email } : {}) } });
+      const { email, name } = await connectGoogle();
+      setIntegrations({
+        google: {
+          connected: true,
+          status: "connected",
+          ...(email ? { email } : {}),
+          ...(name ? { name } : {}),
+        },
+      });
     } catch (e) {
       if (e instanceof GoogleAuthError) {
         if (e.kind === "no-identity-api") {
@@ -123,12 +130,12 @@ export function IntegrationsPanel() {
           </p>
         ) : googleExpired ? (
           <p className="flex items-center gap-1.5 text-xs text-destructive">
-            <AlertTriangle className="size-3.5" /> Session expired for {google.email ?? "your account"} — reconnect to resume calendar sync.
+            <AlertTriangle className="size-3.5" /> Session expired for {google.name || google.email || "your account"} — reconnect to resume calendar sync.
           </p>
         ) : (
           google.connected && (
             <p className="flex items-center gap-1.5 text-xs text-sage">
-              <Check className="size-3.5" /> Connected as {google.email}
+              <Check className="size-3.5" /> Connected as {google.name || google.email || "your Google account"}
             </p>
           )
         )}

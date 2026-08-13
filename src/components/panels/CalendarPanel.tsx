@@ -71,8 +71,15 @@ export function CalendarPanel({ dense = false }: { dense?: boolean }) {
     setError(null);
     setBusy(true);
     try {
-      const { token, email } = await connectGoogle();
-      setIntegrations({ google: { connected: true, status: "connected", ...(email ? { email } : {}) } });
+      const { token, email, name } = await connectGoogle();
+      setIntegrations({
+        google: {
+          connected: true,
+          status: "connected",
+          ...(email ? { email } : {}),
+          ...(name ? { name } : {}),
+        },
+      });
       await syncEvents(token);
     } catch (e) {
       if (e instanceof GoogleAuthError && e.kind === "token-expired") {
@@ -293,7 +300,7 @@ export function CalendarPanel({ dense = false }: { dense?: boolean }) {
       </div>
 
       <p className="text-[0.7rem] text-muted-foreground">
-        Synced as {state.integrations?.google.email ?? "unknown"} ·{" "}
+        Synced as {state.integrations?.google.name || state.integrations?.google.email || "your Google account"} ·{" "}
         <button
           className="underline underline-offset-2 hover:text-foreground"
           onClick={async () => {

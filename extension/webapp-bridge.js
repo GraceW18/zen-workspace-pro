@@ -22,10 +22,19 @@
 // This file is referenced from extension/manifest.json in the content_scripts
 // array.
 (function () {
-  // Don't run in iframes — only the top frame of zhuoton.app / localhost
-  // dev. Otherwise we'd double-deliver every broadcast AND double-handle
-  // OAuth responses.
-  if (window.top !== window) return;
+  // We deliberately do NOT bail out of iframes. The bridge is needed in
+  // two iframe situations:
+  //   - the extension popup's <iframe src=".../extension?popup=1"> — the
+  //     popup.html is the top frame (chrome-extension://...) and doesn't
+  //     match our content_scripts.matches, so the iframe is the only
+  //     place the bridge can run to make OAuth work in the popup.
+  //   - the webapp being embedded on a third-party page (rare, but
+  //     matches our content_scripts.matches anyway) — the embedded
+  //     webapp's window.postMessage calls are local to that iframe's
+  //     window, so they can't leak into the embedder's window.
+  // The original "double-delivery" concern was a misread: each frame's
+  // window.postMessage targets its own window, so there's no cross-frame
+  // duplication.
 
   // background -> page
   chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {

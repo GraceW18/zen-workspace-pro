@@ -33,7 +33,14 @@ const CALENDAR_LIST_URL =
   "https://www.googleapis.com/calendar/v3/users/me/calendarList";
 const EVENTS_URL = (calendarId: string) =>
   `https://www.googleapis.com/calendar/v3/calendars/${encodeURIComponent(calendarId)}/events`;
-const TOKENINFO_URL = "https://www.googleapis.com/oauth2/v3/tokeninfo";
+// We use userinfo (not tokeninfo) to fetch the connected account's
+// identity. The OAuth access token from chrome.identity.getAuthToken
+// is a Calendar-scope token, but Chrome also grants the openid-Connect
+// userinfo.email / userinfo.profile scopes by default whenever those
+// are in the manifest's oauth2.scopes — so this endpoint returns
+// { id, email, verified_email, name, given_name, family_name, picture }
+// and we use that to label the connection in the UI.
+const USERINFO_URL = "https://www.googleapis.com/oauth2/v2/userinfo";
 const REVOKE_URL = "https://oauth2.googleapis.com/revoke";
 
 // How long the page will wait for a bridge response before giving up.
@@ -123,8 +130,18 @@ async function callBridge<T extends { ok: boolean; error?: string }>(
  *  valid. This is the ONLY function that should be called from a user
  *  click (PRD §8.2.1 "requested at time of use, not at install" — the
  *  `identity` permission is declared in the manifest, but the actual
- *  token is only requested here, on the user's explicit "Connect" tap). */
-export async function connectGoogle(): Promise<{ token: string; email: string | undefined }> {
+ *  token is only requested here, on the user's explicit "Connect" tap).
+ *
+ *  Returns the access token plus the user's Google profile (email +
+ *  display name) so the UI can label the connection with a real name
+ *  rather than "undefined". Both fields are best-effort: if userinfo
+ *  fails for any reason (offline, scope not granted, etc.) we still
+ *  return a usable token and let the caller render without a label. */
+export async function connectGoogle(): Promise<{
+  token: string;
+  email: string | undefined;
+  name: string | undefined;
+}> {
   let token: string;
   if (hasIdentityApi()) {
     token = await new Promise<string>((resolve, reject) => {
@@ -153,8 +170,8 @@ export async function connectGoogle(): Promise<{ token: string; email: string | 
     }
     token = res.token;
   }
-  const email = await fetchTokenEmail(token).catch(() => undefined);
-  return { token, email };
+  const profile = await fetchGoogleProfile(token).catch(() => ({}));
+  return { token, email: profile.email, name: profile.name };
 }
 
 /** Non-interactive check — used on app load to see if a previously
@@ -188,11 +205,41 @@ export async function getSilentToken(): Promise<string | null> {
   }
 }
 
-async function fetchTokenEmail(token: string): Promise<string | undefined> {
-  const res = await fetch(`${TOKENINFO_URL}?access_token=${encodeURIComponent(token)}`);
-  if (!res.ok) return undefined;
-  const data = (await res.json()) as { email?: string };
-  return data.email;
+type GoogleProfile = {
+  email?: string;
+  name?: string;
+};
+
+/** Fetch the connected account's display name + email from the userinfo
+ *  endpoint. We previously used oauth2/v3/tokeninfo, but that endpoint
+ *  only returns the granted scopes for a Calendar-scope access token —
+ *  no `email` field, no name. userinfo returns both, as long as the
+ *  manifest declares userinfo.email + userinfo.profile (it now does).
+ *  Returns an empty object on any failure rather than throwing — the
+ *  caller already has a working token at this point, and we'd rather
+ *  show "Connected" with no name than block the connection on a flaky
+ *  profile lookup. */
+async function fetchGoogleProfile(token: string): Promise<GoogleProfile> {
+  const res = await fetch(`${USERINFO_URL}?access_token=${encodeURIComponent(token)}`);
+  if (!res.ok) return {};
+  const data = (await res.json()) as {
+    email?: string;
+    verified_email?: boolean;
+    name?: string;
+    given_name?: string;
+    family_name?: string;
+  };
+  // Some Google accounts return just given_name + family_name with no
+  // top-level `name`. Stitch them together so the UI always has something
+  // human-readable to display.
+  const composedName =
+    data.name ||
+    [data.given_name, data.family_name].filter(Boolean).join(" ").trim() ||
+    undefined;
+  return {
+    email: data.email || undefined,
+    name: composedName || undefined,
+  };
 }
 
 /** Disconnect: removes Chrome's cached copy of the token AND revokes it
