@@ -68,8 +68,25 @@ export interface AppState {
   events: { id: string; title: string; start: string; end: string; calendar: "Work" | "Personal" | "Focus"; location?: string }[];
   background: string | null;
   integrations: {
-    google: { connected: boolean; email?: string };
-    vault: { connected: boolean; provider: "obsidian" | "notion"; target?: string };
+    // PRD §8.2.1 — "a clear, calm re-auth prompt appears only if a token
+    // genuinely expires and silent refresh fails". `connected` is kept
+    // (rather than removed) for back-compat with any already-persisted
+    // appState blobs; `status` is the source of truth going forward and
+    // is derived defensively from `connected` for older data in
+    // hydrateAppState() below.
+    //   "disconnected" — never connected, or user explicitly disconnected
+    //   "connected"    — connected, token valid (or presumed valid)
+    //   "expired"      — was connected, token refresh failed (401) —
+    //                    show a reconnect prompt, do not silently drop
+    //                    back to "disconnected" so the UI can say
+    //                    "reconnect" instead of "connect"
+    google: { connected: boolean; status: "disconnected" | "connected" | "expired"; email?: string };
+    vault: {
+      connected: boolean;
+      status: "disconnected" | "connected" | "expired";
+      provider: "obsidian" | "notion";
+      target?: string;
+    };
   };
 }
 
@@ -225,10 +242,18 @@ export function hydrateAppState(stored: AppState | null): AppState {
     integrations: {
       google: {
         connected: stored.integrations?.google?.connected ?? false,
+        // Older persisted blobs only have `connected`; project it onto
+        // the new status enum rather than losing the distinction.
+        status:
+          stored.integrations?.google?.status ??
+          (stored.integrations?.google?.connected ? "connected" : "disconnected"),
         email: stored.integrations?.google?.email,
       },
       vault: {
         connected: stored.integrations?.vault?.connected ?? false,
+        status:
+          stored.integrations?.vault?.status ??
+          (stored.integrations?.vault?.connected ? "connected" : "disconnected"),
         provider: stored.integrations?.vault?.provider ?? "obsidian",
         target: stored.integrations?.vault?.target,
       },

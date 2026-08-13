@@ -1,13 +1,17 @@
-import { Check, CalendarDays, Database, Link2 } from "lucide-react";
+import { AlertTriangle, Check, CalendarDays, Database, Link2 } from "lucide-react";
 import { useFocus } from "@/lib/focus-store";
 import { cn } from "@/lib/utils";
 
 export function IntegrationsPanel() {
   const { state, setIntegrations, update } = useFocus();
   const { google, vault } = state.integrations ?? {
-    google: { connected: false },
-    vault: { connected: false, provider: "obsidian" as const },
+    google: { connected: false, status: "disconnected" as const },
+    vault: { connected: false, status: "disconnected" as const, provider: "obsidian" as const },
   };
+  // PRD §8.2.1 — distinct reconnect prompt on token expiry (401), never a
+  // silent failure or a generic "Connect" that hides that this used to work.
+  const googleExpired = google.status === "expired";
+  const vaultExpired = vault.status === "expired";
 
   const importTasks = () => {
     const provider = vault.provider;
@@ -47,25 +51,38 @@ export function IntegrationsPanel() {
           <button
             onClick={() =>
               setIntegrations({
-                google: google.connected
-                  ? { connected: false }
-                  : { connected: true, email: "you@studio.com" },
+                google:
+                  google.connected && !googleExpired
+                    ? { connected: false, status: "disconnected" }
+                    : // Covers both first-connect and reconnect-after-expiry —
+                      // in the real OAuth flow (PRD §8.2.1) this triggers
+                      // chrome.identity.getAuthToken; here it re-establishes
+                      // the sample connection so the reconnect path is testable.
+                      { connected: true, status: "connected", email: google.email ?? "you@studio.com" },
               })
             }
             className={cn(
               "shrink-0 rounded-full px-3 py-1.5 text-xs font-medium transition-colors",
-              google.connected
-                ? "border border-border text-muted-foreground hover:text-foreground"
-                : "bg-primary text-primary-foreground",
+              googleExpired
+                ? "bg-destructive text-destructive-foreground"
+                : google.connected
+                  ? "border border-border text-muted-foreground hover:text-foreground"
+                  : "bg-primary text-primary-foreground",
             )}
           >
-            {google.connected ? "Disconnect" : "Connect"}
+            {googleExpired ? "Reconnect" : google.connected ? "Disconnect" : "Connect"}
           </button>
         </div>
-        {google.connected && (
-          <p className="flex items-center gap-1.5 text-xs text-sage">
-            <Check className="size-3.5" /> Connected as {google.email}
+        {googleExpired ? (
+          <p className="flex items-center gap-1.5 text-xs text-destructive">
+            <AlertTriangle className="size-3.5" /> Session expired for {google.email ?? "your account"} — reconnect to resume calendar sync.
           </p>
+        ) : (
+          google.connected && (
+            <p className="flex items-center gap-1.5 text-xs text-sage">
+              <Check className="size-3.5" /> Connected as {google.email}
+            </p>
+          )
         )}
       </div>
 
@@ -113,30 +130,43 @@ export function IntegrationsPanel() {
         <div className="flex flex-wrap gap-2">
           <button
             onClick={() =>
-              setIntegrations({ vault: { ...vault, connected: !vault.connected } })
+              setIntegrations({
+                vault:
+                  vault.connected && !vaultExpired
+                    ? { ...vault, connected: false, status: "disconnected" }
+                    : { ...vault, connected: true, status: "connected" },
+              })
             }
             className={cn(
               "flex items-center gap-2 rounded-full px-4 py-2 text-xs font-medium transition-colors",
-              vault.connected
-                ? "border border-border text-muted-foreground hover:text-foreground"
-                : "bg-primary text-primary-foreground",
+              vaultExpired
+                ? "bg-destructive text-destructive-foreground"
+                : vault.connected
+                  ? "border border-border text-muted-foreground hover:text-foreground"
+                  : "bg-primary text-primary-foreground",
             )}
           >
             <Link2 className="size-3.5" />
-            {vault.connected ? "Disconnect" : `Connect ${vault.provider}`}
+            {vaultExpired ? `Reconnect ${vault.provider}` : vault.connected ? "Disconnect" : `Connect ${vault.provider}`}
           </button>
           <button
             onClick={importTasks}
-            disabled={!vault.connected}
+            disabled={!vault.connected || vaultExpired}
             className="rounded-full border border-border px-4 py-2 text-xs text-muted-foreground transition-colors hover:text-foreground disabled:opacity-40"
           >
             Pull open tasks
           </button>
         </div>
-        {vault.connected && (
-          <p className="flex items-center gap-1.5 text-xs text-sage">
-            <Check className="size-3.5" /> Syncing notes to {vault.target || vault.provider}
+        {vaultExpired ? (
+          <p className="flex items-center gap-1.5 text-xs text-destructive">
+            <AlertTriangle className="size-3.5" /> Connection to {vault.target || vault.provider} expired — reconnect to resume sync.
           </p>
+        ) : (
+          vault.connected && (
+            <p className="flex items-center gap-1.5 text-xs text-sage">
+              <Check className="size-3.5" /> Syncing notes to {vault.target || vault.provider}
+            </p>
+          )
         )}
       </div>
 

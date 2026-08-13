@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { CalendarDays, Link2, MapPin } from "lucide-react";
+import { AlertTriangle, CalendarDays, Link2, MapPin } from "lucide-react";
 import { useFocus } from "@/lib/focus-store";
 import { cn } from "@/lib/utils";
 
@@ -40,25 +40,51 @@ export function CalendarPanel({ dense = false }: { dense?: boolean }) {
     0,
   );
 
-  if (!state.integrations?.google.connected) {
+  const google = state.integrations?.google;
+  const googleExpired = google?.status === "expired";
+
+  if (!google?.connected || googleExpired) {
     return (
       <div className="panel flex flex-col items-center gap-4 px-6 py-10 text-center">
-        <div className="flex size-12 items-center justify-center rounded-full warm-wash">
-          <CalendarDays className="size-5 text-primary" />
+        <div
+          className={cn(
+            "flex size-12 items-center justify-center rounded-full",
+            googleExpired ? "bg-destructive/15" : "warm-wash",
+          )}
+        >
+          {googleExpired ? (
+            <AlertTriangle className="size-5 text-destructive" />
+          ) : (
+            <CalendarDays className="size-5 text-primary" />
+          )}
         </div>
         <div>
-          <h3 className="text-lg">Bring your day into focus</h3>
+          <h3 className="text-lg">
+            {googleExpired ? "Reconnect Google Calendar" : "Bring your day into focus"}
+          </h3>
           <p className="mt-1 text-sm text-muted-foreground">
-            Connect Google Calendar to see only what matters next — no colour noise, no clutter.
+            {googleExpired
+              ? // PRD §8.2.1 — a clear, calm re-auth prompt, distinct from
+                // first-connect copy, appears only when a token genuinely
+                // expired and silent refresh failed.
+                `Your connection to Google Calendar (${google?.email ?? "your account"}) expired. Reconnect to bring your day view back.`
+              : "Connect Google Calendar to see only what matters next — no colour noise, no clutter."}
           </p>
         </div>
         <button
           onClick={() =>
-            setIntegrations({ google: { connected: true, email: "you@studio.com" } })
+            setIntegrations({
+              google: { connected: true, status: "connected", email: google?.email ?? "you@studio.com" },
+            })
           }
-          className="flex items-center gap-2 rounded-full bg-primary px-5 py-2.5 text-sm font-semibold text-primary-foreground"
+          className={cn(
+            "flex items-center gap-2 rounded-full px-5 py-2.5 text-sm font-semibold",
+            googleExpired
+              ? "bg-destructive text-destructive-foreground"
+              : "bg-primary text-primary-foreground",
+          )}
         >
-          <Link2 className="size-4" /> Connect Google Calendar
+          <Link2 className="size-4" /> {googleExpired ? "Reconnect Google Calendar" : "Connect Google Calendar"}
         </button>
         <p className="text-[0.7rem] text-muted-foreground">
           Read-only access. Events stay on your device.
@@ -150,7 +176,7 @@ export function CalendarPanel({ dense = false }: { dense?: boolean }) {
         Synced as {state.integrations?.google.email ?? "unknown"} ·{" "}
         <button
           className="underline underline-offset-2 hover:text-foreground"
-          onClick={() => setIntegrations({ google: { connected: false } })}
+          onClick={() => setIntegrations({ google: { connected: false, status: "disconnected" } })}
         >
           disconnect
         </button>
