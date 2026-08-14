@@ -36,12 +36,12 @@ const SLIDES: {
         tagline: "Brew Phase",
         heading: (
             <>
-                Pour attention in your work. <em>Set the timer.</em> Breathe and begin.
+                Pour attention in your work. <em>Set the timer.</em>
             </>
         ),
         copy: (
             <>
-                Every Pomodoro block starts with a ritual. Kettle on, leaf measured, a steadied pour.
+                Every Pomodoro block starts with a routine.
                 Let the tea{" "} <strong>set the cadence</strong> of your work.
             </>
         ),
@@ -52,12 +52,12 @@ const SLIDES: {
         tagline: "Rest Phase",
         heading: (
             <>
-               Step back. Stretch your legs, <em>Take a sip of your tea.</em>
+               Step back from the screen. <em>Take a sip of your tea.</em>
             </>
         ),
         copy: (
             <>
-                Give yourself a break, you've earned it. Get your eyes off the screen and clear your head before the next block.
+                Give yourself a break, you've earned it! Get your eyes off the screen and clear your head before the next block.
             </>
         ),
         tags: ["5-minute pause", "Relax your mind"],
@@ -275,14 +275,16 @@ export function SignInScreen({
 }
  
 // Auth card — email/password, OAuth buttons, guest link
- 
-function SignInCard({
-  onGuest,
-  onSignedIn,
-}: {
+
+export type SignInCardProps = {
   onGuest: () => void;
   onSignedIn: (email: string) => void;
-}) {
+};
+ 
+export function SignInCard({
+  onGuest,
+  onSignedIn,
+}: SignInCardProps) {
   const [mode, setMode] = useState<"sign-in" | "create">("sign-in");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");

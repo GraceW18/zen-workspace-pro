@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { createFileRoute } from "@tanstack/react-router";
 import { ExtensionPanel } from "@/components/ExtensionPanel";
-import { SignInScreen } from "@/components/SignInScreen";
+import { SignInCard } from "@/components/SignInScreen";
 
 export const Route = createFileRoute("/extension")({
   component: ExtensionView,
@@ -15,12 +15,16 @@ function ExtensionView() {
   const [authed, setAuthed] = useState<"pending" | "guest" | "signed-in">("pending");
 
   if (authed === "pending") {
+    // Popup is 420 × 560-600 px — render only the compact auth card,
+    // no carousel, no top bar, no footer.
     return (
-      <div className="h-screen w-screen overflow-auto">
-        <SignInScreen
-          onGuest={() => setAuthed("guest")}
-          onSignedIn={() => setAuthed("signed-in")}
-        />
+      <div className="flex h-screen w-screen items-center justify-center bg-background p-5">
+        <div className="w-full max-w-[380px]">
+          <SignInCard
+            onGuest={() => setAuthed("guest")}
+            onSignedIn={() => setAuthed("signed-in")}
+          />
+        </div>
       </div>
     );
   }
