@@ -11,6 +11,7 @@ import { useFocus } from "@/lib/focus-store";
 import { cn } from "@/lib/utils";
 import { ZhuotonLogo } from "@/components/ZhuotonLogo";
 import { CommandPalette } from "@/components/CommandPalette";
+import { SignInScreen } from "@/components/SignInScreen";
 
 export const Route = createFileRoute("/app")({
   head: () => ({
@@ -35,6 +36,10 @@ export const Route = createFileRoute("/app")({
 });
 
 function WebApp() {
+  // Same per-load gate as /extension — see the NOTE there re: real
+  // session persistence landing with the auth backend.
+  const [authed, setAuthed] = useState<"pending" | "guest" | "signed-in">("pending");
+  const [dismissedGuestNotice, setDismissedGuestNotice] = useState(false);
   const [page, setPage] = useState<PageId>("today");
   const { state } = useFocus();
   const current = PAGES.find((p) => p.id === page)!;
@@ -49,6 +54,15 @@ function WebApp() {
     window.postMessage({ source: "zhuoton-webapp", type: "REQUEST_STATE" }, "*");
     return () => window.removeEventListener("message", handler);
   }, []);
+
+  if (authed === "pending") {
+    return (
+      <SignInScreen
+        onGuest={() => setAuthed("guest")}
+        onSignedIn={() => setAuthed("signed-in")}
+      />
+    );
+  }
 
   return (
     <div className="relative min-h-screen">
@@ -93,6 +107,20 @@ function WebApp() {
         </aside>
 
         <main className="min-w-0 flex-1 px-5 py-6 md:px-8">
+          {authed === "guest" && !dismissedGuestNotice && (
+            <div className="mb-5 flex items-start gap-3 rounded-xl border border-destructive/40 bg-destructive/10 px-4 py-3 text-sm text-destructive">
+              <span className="flex-1">
+                Guest session — your activity history won't be saved once you close this tab.
+                Tasks, notes, background and timer settings are saved as usual.
+              </span>
+              <button
+                onClick={() => setDismissedGuestNotice(true)}
+                className="shrink-0 text-xs underline underline-offset-2 opacity-80 hover:opacity-100"
+              >
+                Dismiss
+              </button>
+            </div>
+          )}
           <div className="mb-6 flex flex-wrap items-end justify-between gap-3">
             <div>
               <h1 className="text-3xl">{current.label}</h1>

@@ -225,3 +225,217 @@
 @utility animate-rise {
   animation: rise-in 0.45s var(--ease-calm) both;
 }
+
+/* ============================================================
+ * Sign-in screen (SignInScreen.tsx) — carousel progress track and
+ * per-slide SVG illustration animations. Namespaced zt- to avoid
+ * any collision with the animations above.
+ * ============================================================ */
+
+@keyframes zt-fill-left {
+  0% { transform: scaleX(0); }
+  55% { transform: scaleX(1); }
+  100% { transform: scaleX(1); opacity: 0.2; }
+}
+
+@keyframes zt-drop-fall {
+  0% { transform: translateY(-14px); opacity: 0; }
+  25% { transform: translateY(0); opacity: 1; }
+  40% { transform: translateY(8px); opacity: 0; }
+  100% { transform: translateY(8px); opacity: 0; }
+}
+
+@keyframes zt-breath {
+  0% { transform: scaleX(0); opacity: 0.4; }
+  50% { transform: scaleX(1); opacity: 0.85; }
+  100% { transform: scaleX(1); opacity: 0.3; }
+}
+
+@keyframes zt-pulse-dot {
+  0% { left: 0%; transform: translateX(0) scale(0.8); opacity: 0.2; }
+  50% { left: 100%; transform: translateX(-100%) scale(1.1); opacity: 0.9; }
+  100% { left: 100%; transform: translateX(-100%) scale(0.8); opacity: 0.2; }
+}
+
+@keyframes zt-steam-rise {
+  0% { stroke-dashoffset: 60; opacity: 0; transform: translateY(8px); }
+  30% { opacity: 0.9; }
+  100% { stroke-dashoffset: 0; opacity: 0; transform: translateY(-14px); }
+}
+
+@keyframes zt-pour-flow {
+  from {
+    stroke-dashoffset: 0;
+  }
+  to {
+    stroke-dashoffset: -28;
+  }
+}
+
+@keyframes zt-pour-drip {
+  0%, 60% { transform: translateY(-2px); opacity: 0; }
+  70% { transform: translateY(0); opacity: 1; }
+  100% { transform: translateY(12px); opacity: 0; }
+}
+
+@keyframes zt-tea-surface {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+
+  50% {
+    transform: translateY(1.5px);
+  }
+}
+
+@keyframes zt-spill-drop-up {
+  0% {
+    opacity: 0;
+    transform: translate(0, 3px) scale(0.55);
+  }
+
+  20% {
+    opacity: 0.9;
+    transform: translate(2px, -1px) scale(1);
+  }
+
+  70% {
+    opacity: 0.75;
+    transform: translate(9px, -12px) scale(0.92);
+  }
+
+  100% {
+    opacity: 0;
+    transform: translate(16px, -20px) scale(0.55);
+  }
+}
+
+@keyframes zt-spill-drop-side {
+  0% {
+    opacity: 0;
+    transform: translate(-2px, 0) scale(0.55);
+  }
+
+  20% {
+    opacity: 0.85;
+    transform: translate(0, 0) scale(1);
+  }
+
+  70% {
+    opacity: 0.7;
+    transform: translate(12px, 3px) scale(0.92);
+  }
+
+  100% {
+    opacity: 0;
+    transform: translate(22px, 7px) scale(0.55);
+  }
+}
+
+@keyframes zt-spill-drop-down {
+  0% {
+    opacity: 0;
+    transform: translate(-1px, -2px) scale(0.55);
+  }
+
+  20% {
+    opacity: 0.8;
+    transform: translate(0, 0) scale(1);
+  }
+
+  70% {
+    opacity: 0.65;
+    transform: translate(8px, 12px) scale(0.9);
+  }
+
+  100% {
+    opacity: 0;
+    transform: translate(13px, 22px) scale(0.5);
+  }
+}
+
+@keyframes zt-spill-dot-up {
+  0% {
+    opacity: 0;
+    transform: translate(0, 3px) scale(0.4);
+  }
+
+  25% {
+    opacity: 0.8;
+  }
+
+  100% {
+    opacity: 0;
+    transform: translate(8px, -13px) scale(0.2);
+  }
+}
+
+@keyframes zt-spill-dot-side {
+  0% {
+    opacity: 0;
+    transform: translate(-2px, 0) scale(0.4);
+  }
+
+  25% {
+    opacity: 0.8;
+  }
+
+  100% {
+    opacity: 0;
+    transform: translate(13px, 5px) scale(0.2);
+  }
+}
+
+@keyframes zt-spill-dot-down {
+  0% {
+    opacity: 0;
+    transform: translate(0, -2px) scale(0.4);
+  }
+
+  25% {
+    opacity: 0.75;
+  }
+
+  100% {
+    opacity: 0;
+    transform: translate(7px, 15px) scale(0.2);
+  }
+}
+
+@keyframes zt-bubble {
+  0%,
+  100% {
+    opacity: 0.35;
+    transform: scale(0.85);
+  }
+
+  50% {
+    opacity: 0.9;
+    transform: scale(1.15);
+  }
+}
+
+@keyframes zt-leaf-drift {
+  0%, 100% { transform: translate(0,0) rotate(0deg); }
+  50% { transform: translate(8px, -4px) rotate(6deg); }
+}
+
+@keyframes zt-ripple-out {
+  0% { transform: scale(0.4); opacity: 0; }
+  30% { opacity: 0.6; }
+  100% { transform: scale(1.6); opacity: 0; }
+}
+
+@keyframes zt-curl-rise {
+  0% { stroke-dashoffset: 70; opacity: 0; }
+  30% { opacity: 0.7; }
+  80% { opacity: 0.5; }
+  100% { stroke-dashoffset: 0; opacity: 0; }
+}
+
+/* Pause every zt- animation on hover, matching the reference's
+   .carousel:hover pause-on-hover behavior. */
+.carousel-root:hover [style*="zt-"] {
+  animation-play-state: paused;
+}

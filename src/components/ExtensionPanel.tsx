@@ -1,22 +1,40 @@
 import { useState } from "react";
+import { X } from "lucide-react";
 import { EXTENSION_PAGES, type PageId } from "./pages";
 import { PanelFor } from "./PanelFor";
 import { useFocus, fmt } from "@/lib/focus-store";
 import { cn } from "@/lib/utils";
 import { ZhuotonLogo } from "@/components/ZhuotonLogo";
 
-export function ExtensionPanel({ className }: { className?: string }) {
+export function ExtensionPanel({ className, guest = false }: { className?: string; guest?: boolean }) {
   const [page, setPage] = useState<PageId>("timer");
   const { state, mode } = useFocus();
   const current = EXTENSION_PAGES.find((p) => p.id === page)!;
+  const [dismissedGuestNotice, setDismissedGuestNotice] = useState(false);
 
   return (
     <div
       className={cn(
-        "glass relative flex h-[560px] w-[380px] overflow-hidden rounded-2xl shadow-[var(--shadow-panel)]",
+        "glass relative flex h-[560px] w-[380px] flex-col overflow-hidden rounded-2xl shadow-[var(--shadow-panel)]",
         className,
       )}
     >
+      {guest && !dismissedGuestNotice && (
+        <div className="relative z-20 flex items-start gap-2 border-b border-border/60 bg-destructive/10 px-3 py-2 text-[11px] leading-snug text-destructive">
+          <span className="flex-1">
+            Guest session — your activity history won't be saved when you close this. Tasks,
+            notes, and settings are saved as usual.
+          </span>
+          <button
+            aria-label="Dismiss"
+            onClick={() => setDismissedGuestNotice(true)}
+            className="shrink-0 opacity-70 hover:opacity-100"
+          >
+            <X className="size-3.5" />
+          </button>
+        </div>
+      )}
+      <div className="relative flex flex-1 overflow-hidden">
       {state.background && (
         <>
           <img
@@ -74,6 +92,7 @@ export function ExtensionPanel({ className }: { className?: string }) {
         <div className="scroll-slim flex-1 overflow-y-auto px-4 py-4">
           <PanelFor page={page} dense />
         </div>
+      </div>
       </div>
     </div>
   );
