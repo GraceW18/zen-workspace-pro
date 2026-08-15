@@ -41,6 +41,7 @@
   "content_scripts": [
     {
       "matches": [
+        "https://zhuoton.wge1600.workers.dev/*",
         "https://zhuoton.app/*",
         "http://localhost/*",
         "http://localhost:3000/*",
@@ -75,6 +76,7 @@
   ],
   "externally_connectable": {
     "matches": [
+      "https://zhuoton.wge1600.workers.dev/*",
       "https://zhuoton.app/*",
       "http://localhost/*",
       "http://localhost:3000/*",

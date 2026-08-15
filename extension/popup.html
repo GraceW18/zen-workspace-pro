@@ -6,19 +6,27 @@
     <style>
       /* Popup shell. The real focus UI lives in the iframe, which points
          at APP_ORIGIN/extension — the standalone extension view (not the
-         in-page panel preview). Size is 420x600 to give the view a bit
-         more room than the 380x560 in-page demo. */
+         in-page panel preview).
+         Outer shell is 380x560 to exactly match ExtensionPanel.tsx's own
+         h-[560px] w-[380px] — previously this was 420x600, which left a
+         visible dark gutter around the panel (rounded corners + shadow
+         floating in empty space, plus an extra 40px strip below it).
+         Popup chrome (Chrome's own frame) already provides the outer
+         edge; nothing here should add a second one.
+         The footer link lives OUTSIDE the 560px iframe height, in its
+         own fixed-height strip, so the two don't fight over vertical
+         space the way the old 560+40=600 total did — the footer is
+         additive, not squeezed out of the panel's own height. */
       * { box-sizing: border-box; margin: 0; padding: 0; }
       html, body {
-        width: 420px;
-        height: 600px;
+        width: 380px;
         background: #2b302a;
         font-family: "Manrope", ui-sans-serif, system-ui, sans-serif;
         color: #e6e2da;
         overflow: hidden;
       }
       .frame {
-        width: 420px;
+        width: 380px;
         height: 560px;
         border: 0;
         display: block;

@@ -6,7 +6,26 @@ import { useFocus, fmt } from "@/lib/focus-store";
 import { cn } from "@/lib/utils";
 import { ZhuotonLogo } from "@/components/ZhuotonLogo";
 
-export function ExtensionPanel({ className, guest = false }: { className?: string; guest?: boolean }) {
+export function ExtensionPanel({
+  className,
+  guest = false,
+  fill = false,
+}: {
+  className?: string;
+  guest?: boolean;
+  /**
+   * true when this panel IS the root of its container (the actual
+   * Chrome extension popup, 380x560) rather than an inset demo card
+   * embedded inside a bigger page (the /extension?popup=1 iframe's
+   * PARENT document already provides that 380x560 box exactly — see
+   * popup.html — so rendering rounded corners + a drop shadow here
+   * doubles up as a visible dark gutter around a floating card. The
+   * in-page marketing/demo preview on the landing page still wants the
+   * card look, so this defaults to false and the real popup route
+   * explicitly opts in.
+   */
+  fill?: boolean;
+}) {
   const [page, setPage] = useState<PageId>("timer");
   const { state, mode } = useFocus();
   const current = EXTENSION_PAGES.find((p) => p.id === page)!;
@@ -15,7 +34,8 @@ export function ExtensionPanel({ className, guest = false }: { className?: strin
   return (
     <div
       className={cn(
-        "glass relative flex h-[560px] w-[380px] flex-col overflow-hidden rounded-2xl shadow-[var(--shadow-panel)]",
+        "glass relative flex h-[560px] w-[380px] flex-col overflow-hidden",
+        fill ? "rounded-none shadow-none" : "rounded-2xl shadow-[var(--shadow-panel)]",
         className,
       )}
     >

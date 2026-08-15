@@ -7,7 +7,16 @@
 //                        `APP_ORIGIN` is a global in that isolated world
 //   - background.js   -> importScripts("config.js") (service worker)
 //
-// To switch from dev to production, change this single constant
-// (and update the match patterns in manifest.json when move off
-// localhost for good).
-var APP_ORIGIN = "http://localhost:5173";
+// This MUST match wrangler.toml's `APP_ORIGIN` var exactly (scheme +
+// host, no trailing slash) — that's the origin the session cookie is
+// issued for. If this points anywhere else, the popup iframe loads a
+// different origin than the one holding your session cookie, and every
+// getCurrentUser() call inside the popup fails/returns "guest" even
+// though the workspace tab is genuinely signed in. That mismatch was
+// the root cause of the extension always showing "couldn't check
+// session" while /app worked fine.
+//
+// To switch environments, change this single constant (and keep
+// manifest.json's content_scripts/externally_connectable matches in
+// sync — see the comment there).
+var APP_ORIGIN = "https://zhuoton.wge1600.workers.dev";
