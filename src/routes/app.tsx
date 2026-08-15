@@ -1,5 +1,6 @@
 import { useState, useEffect } from "react";
 import { createFileRoute, Link } from "@tanstack/react-router";
+import { useServerFn } from "@tanstack/react-start";
 import { ArrowLeft, Chrome, Command } from "lucide-react";
 import { PAGES, type PageId } from "@/components/pages";
 import { PanelFor } from "@/components/PanelFor";
@@ -12,6 +13,7 @@ import { cn } from "@/lib/utils";
 import { ZhuotonLogo } from "@/components/ZhuotonLogo";
 import { CommandPalette } from "@/components/CommandPalette";
 import { SignInScreen } from "@/components/SignInScreen";
+import { getCurrentUser } from "@/server/auth.functions";
 
 export const Route = createFileRoute("/app")({
   head: () => ({
@@ -36,13 +38,49 @@ export const Route = createFileRoute("/app")({
 });
 
 function WebApp() {
-  // Same per-load gate as /extension — see the NOTE there re: real
-  // session persistence landing with the auth backend.
-  const [authed, setAuthed] = useState<"pending" | "guest" | "signed-in">("pending");
+  // Real session check: on mount, ask the server (via the signed
+  // session cookie) whether we're actually signed in. This replaces
+  // a naive `useState("pending")` that never resolved past "pending"
+  // unless a client-side callback fired it — which meant a user who
+  // just completed Google OAuth and got redirected back here saw
+  // the sign-in screen again, even though their session cookie was
+  // already valid, because nothing ever checked it.
+  //
+  // "checking" (transient, session lookup in flight) is kept
+  // separate from "pending" (session lookup finished — no session —
+  // show the sign-in screen) so a signed-in user doesn't flash the
+  // sign-in screen for a frame while the check is still in flight.
+  const [authed, setAuthed] = useState<"checking" | "pending" | "guest" | "signed-in">(
+    "checking",
+  );
+  const [checkFailed, setCheckFailed] = useState(false);
   const [dismissedGuestNotice, setDismissedGuestNotice] = useState(false);
   const [page, setPage] = useState<PageId>("today");
   const { state } = useFocus();
   const current = PAGES.find((p) => p.id === page)!;
+
+  const fetchCurrentUser = useServerFn(getCurrentUser);
+  useEffect(() => {
+    let cancelled = false;
+    fetchCurrentUser()
+      .then((result) => {
+        if (cancelled) return;
+        setAuthed(result.mode === "signed-in" ? "signed-in" : "pending");
+      })
+      .catch(() => {
+        // Network/server error checking session — don't silently
+        // assume "not signed in" (a flaky connection shouldn't look
+        // like a lost account). Land on the sign-in screen with a
+        // visible notice instead, since that's still a safe default
+        // and lets the person retry.
+        if (cancelled) return;
+        setCheckFailed(true);
+        setAuthed("pending");
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [fetchCurrentUser]);
 
   const [bridgeAlive, setBridgeAlive] = useState(false);
   useEffect(() => {
@@ -55,11 +93,23 @@ function WebApp() {
     return () => window.removeEventListener("message", handler);
   }, []);
 
+  if (authed === "checking") {
+    // Deliberately minimal — this should resolve in well under a
+    // second on a normal connection; a full skeleton/spinner is
+    // more chrome than this brief a state deserves.
+    return (
+      <div className="flex min-h-screen items-center justify-center text-sm text-muted-foreground">
+        Loading…
+      </div>
+    );
+  }
+
   if (authed === "pending") {
     return (
       <SignInScreen
         onGuest={() => setAuthed("guest")}
         onSignedIn={() => setAuthed("signed-in")}
+        checkFailed={checkFailed}
       />
     );
   }

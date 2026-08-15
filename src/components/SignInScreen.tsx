@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState } from "react";
 import { Eye, EyeOff, ArrowRight } from "lucide-react";
+import { useServerFn } from "@tanstack/react-start";
 import { cn } from "@/lib/utils";
 import { ZhuotonLogo } from "@/components/ZhuotonLogo";
+import { startGoogleOAuth } from "@/server/oauth.functions";
 
 /*
 Zhuoton sign-in screen: carousel (left) + auth card (right) for web <- need to change for mobile + extension view
@@ -79,9 +81,9 @@ const PHASE_DOT_BG: Record<SlidePhase, string> = {
   brew: "bg-primary",
   rest: "bg-destructive",
 };
- 
+
 const AUTO_ADVANCE_MS = 5200;
- 
+
 export function SignInScreen({
   onGuest,
   onSignedIn,
@@ -91,14 +93,14 @@ export function SignInScreen({
 }) {
   const [slide, setSlide] = useState(0);
   const timerRef = useRef<number | null>(null);
- 
+
   const restart = () => {
     if (timerRef.current) window.clearInterval(timerRef.current);
     timerRef.current = window.setInterval(() => {
       setSlide((s) => (s + 1) % SLIDES.length);
     }, AUTO_ADVANCE_MS);
   };
- 
+
   useEffect(() => {
     restart();
     return () => {
@@ -106,7 +108,7 @@ export function SignInScreen({
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
- 
+
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "ArrowRight") {
@@ -121,12 +123,12 @@ export function SignInScreen({
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, []);
- 
+
   const goTo = (i: number) => {
     setSlide((i + SLIDES.length) % SLIDES.length);
     restart();
   };
- 
+
   return (
     <div className="relative grid min-h-screen grid-cols-1 bg-background text-foreground lg:grid-cols-2">
       {/* Backdrop glow — matches reference .app::before */}
@@ -139,7 +141,7 @@ export function SignInScreen({
             "radial-gradient(ellipse 500px 500px at 75% 80%, color-mix(in oklab, var(--destructive) 5%, transparent), transparent 60%)",
         }}
       />
- 
+
       {/* Top bar */}
       <header className="absolute inset-x-0 top-0 z-10 grid grid-cols-2 items-center px-8 py-7 text-[11px] uppercase tracking-[0.14em] lg:grid-cols-4">
         <div className="flex items-center gap-3 text-left text-sm font-bold normal-case tracking-[0.06em]">
@@ -150,7 +152,7 @@ export function SignInScreen({
         <div className="hidden text-right text-primary lg:block">V 1.0</div>
         <div className="text-right">EN · United States</div>
       </header>
- 
+
       {/* Left — carousel */}
       <section className="relative flex min-h-screen flex-col justify-between border-r border-border/60 px-8 pb-16 pt-28 lg:px-16 lg:pt-32">
         <div className="carousel-root relative flex flex-1 items-center">
@@ -193,7 +195,7 @@ export function SignInScreen({
                   ))}
                 </div>
               </div>
- 
+
               <div className="mx-auto flex aspect-square w-full max-w-[380px] items-center justify-center lg:mx-0 lg:ml-auto lg:max-w-[460px]">
                 {s.phase === "focus" && <FocusIllustration active={i === slide} />}
                 {s.phase === "brew" && <BrewIllustration active={i === slide} />}
@@ -201,7 +203,7 @@ export function SignInScreen({
               </div>
             </article>
           ))}
- 
+
           {/* Arrows */}
           <button
             aria-label="Previous slide"
@@ -222,7 +224,7 @@ export function SignInScreen({
             </svg>
           </button>
         </div>
- 
+
         {/* Progress row — each slide gets a distinct progress-bar animation,
             matching reference variants v1/v2/v3 */}
         <div className="mt-10 flex items-center gap-[18px] text-[12px] tracking-[0.14em] text-muted-foreground">
@@ -243,7 +245,7 @@ export function SignInScreen({
             ))}
           </div>
         </div>
- 
+
         <div className="mt-7 flex items-center justify-between text-[11px] uppercase tracking-[0.16em] text-muted-foreground/70">
           <div className="flex gap-5">
             <a href="#" className="hover:text-foreground">Privacy</a>
@@ -252,7 +254,7 @@ export function SignInScreen({
           </div>
         </div>
       </section>
- 
+
       {/* Right — auth card */}
       <section className="flex min-h-screen flex-col px-8 pb-10 pt-28 lg:px-16 lg:pt-32">
         <div className="m-auto w-full max-w-[480px] self-center">
@@ -265,7 +267,7 @@ export function SignInScreen({
               ton
             </span>
           </h1>
- 
+
           <SignInCard onGuest={onGuest} onSignedIn={onSignedIn} />
         </div>
 
@@ -273,14 +275,14 @@ export function SignInScreen({
     </div>
   );
 }
- 
+
 // Auth card — email/password, OAuth buttons, guest link
 
 export type SignInCardProps = {
   onGuest: () => void;
   onSignedIn: (email: string) => void;
 };
- 
+
 export function SignInCard({
   onGuest,
   onSignedIn,
@@ -292,7 +294,27 @@ export function SignInCard({
   const [keepSignedIn, setKeepSignedIn] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
- 
+
+  // The Google OAuth start server function. `useServerFn` returns a
+  // client-side callable that, on invocation, hits the server, where
+  // startGoogleOAuth throws a 302 to Google's auth endpoint. The
+  // framework serialises that redirect back to the browser, which
+  // follows it. The Promise from this call resolves only on error
+  // (e.g. unconfigured env); the success path is "browser navigated
+  // away" so we never see a resolved value here.
+  const startGoogleSignIn = useServerFn(startGoogleOAuth);
+
+  const handleGoogleClick = () => {
+    setError(null);
+    startGoogleSignIn().catch((err: Error) => {
+      // The redirect path won't reach this catch — the browser
+      // navigates away first. Anything that lands here is a real
+      // failure (most commonly: secrets not configured -> AuthError
+      // with code "oauth_not_configured", surfaced by oauth.functions.ts).
+      setError(err.message || "Google sign-in failed to start.");
+    });
+  };
+
   // NOTE — email/password submission wiring (server function call,
   // password hashing, session cookie) lands with the auth-backend
   // half of this feature; this screen intentionally only validates
@@ -318,7 +340,7 @@ export function SignInCard({
       setBusy(false);
     }
   };
- 
+
   return (
     <div className="relative rounded-[14px] border border-border bg-surface p-[30px] shadow-[0_30px_60px_-30px_rgba(0,0,0,0.4)] before:absolute before:left-6 before:top-0 before:h-0.5 before:w-[38px] before:rounded-sm before:bg-destructive">
       <div className="mb-[22px] flex items-center justify-between">
@@ -326,7 +348,7 @@ export function SignInCard({
           {mode === "sign-in" ? "Sign in" : "Create account"}
         </h2>
       </div>
- 
+
       <form onSubmit={handleSubmit} noValidate>
         <div className="mb-4">
           <label className="mb-1.5 block text-[10px] tracking-[0.18em] text-primary">EMAIL</label>
@@ -339,7 +361,7 @@ export function SignInCard({
             className="w-full rounded-lg border border-border bg-background/70 px-3.5 py-[13px] text-sm text-foreground outline-none transition-colors focus:border-primary"
           />
         </div>
- 
+
         <div className="relative mb-1">
           <label className="mb-1.5 block text-[10px] tracking-[0.18em] text-primary">PASSWORD</label>
           <input
@@ -359,7 +381,7 @@ export function SignInCard({
             {showPassword ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
           </button>
         </div>
- 
+
         <div className="mb-[22px] mt-1.5 flex items-center justify-between text-xs text-muted-foreground">
           <label className="inline-flex cursor-pointer items-center gap-2">
             <input
@@ -376,13 +398,13 @@ export function SignInCard({
             </a>
           )}
         </div>
- 
+
         {error && (
           <p role="alert" className="mb-4 text-xs text-destructive">
             {error}
           </p>
         )}
- 
+
         <button
           type="submit"
           disabled={busy}
@@ -392,7 +414,7 @@ export function SignInCard({
           <ArrowRight className="size-3.5" />
         </button>
       </form>
- 
+
       <div className="mt-[18px] text-center text-xs text-muted-foreground">
         {mode === "sign-in" ? (
           <>
@@ -410,15 +432,15 @@ export function SignInCard({
           </>
         )}
       </div>
- 
+
       <div className="my-6 flex items-center gap-3.5 text-[10px] tracking-[0.22em] text-primary before:h-px before:flex-1 before:bg-border after:h-px after:flex-1 after:bg-border">
         Or continue with
       </div>
- 
+
       <div className="grid grid-cols-2 gap-2">
         <OAuthButton
           label="Google"
-          onClick={() => setError("Google sign-in isn't connected on this screen yet.")}
+          onClick={handleGoogleClick}
           icon={
             <svg viewBox="0 0 24 24" fill="currentColor" className="size-3.5">
               <path d="M21.35 11.1H12v3.2h5.35c-.23 1.5-1.62 4.4-5.35 4.4-3.22 0-5.85-2.67-5.85-5.95S8.78 6.8 12 6.8c1.83 0 3.06.78 3.76 1.45l2.56-2.47C16.7 4.3 14.55 3.4 12 3.4 6.85 3.4 2.65 7.6 2.65 12.75s4.2 9.35 9.35 9.35c5.4 0 8.98-3.8 8.98-9.15 0-.61-.07-1.08-.18-1.85z" />
@@ -438,7 +460,7 @@ export function SignInCard({
         />
         <span />
       </div>
- 
+
       <a
         href="#"
         onClick={(e) => {
@@ -452,7 +474,7 @@ export function SignInCard({
     </div>
   );
 }
- 
+
 function OAuthButton({
   label,
   icon,
@@ -473,11 +495,11 @@ function OAuthButton({
     </button>
   );
 }
- 
+
 // ============================================================
 // Progress track — 3 distinct per-slide animations (v1/v2/v3)
 // ============================================================
- 
+
 function ProgressTrack({ variant }: { variant: number }) {
   return (
     <div className="relative h-1 w-[220px] overflow-hidden rounded-full bg-foreground/10">
@@ -525,7 +547,7 @@ function ProgressTrack({ variant }: { variant: number }) {
     </div>
   );
 }
- 
+
 // ============================================================
 // SVG illustrations — each wrapped so its keyframe animations are
 // only "running" while `active` is true (i.e. this is its slide),
@@ -533,7 +555,7 @@ function ProgressTrack({ variant }: { variant: number }) {
 // since CSS restarts a paused-then-removed animation from 0%) the
 // rest of the time. See the header comment for why this matters.
 // ============================================================
- 
+
 function IllustrationShell({
   active,
   children,
@@ -556,13 +578,13 @@ function IllustrationShell({
     </div>
   );
 }
- 
+
 function FocusIllustration({ active }: { active: boolean }) {
   return (
     <IllustrationShell active={active}>
       <svg viewBox="0 0 360 360" className="w-full [&_*]:[vector-effect:non-scaling-stroke]">
         <circle cx="180" cy="190" r="140" stroke="var(--foreground)" strokeOpacity="0.08" strokeWidth="1.5" fill="none" />
- 
+
         <g
           fill="none"
           stroke="var(--foreground)"
@@ -586,10 +608,10 @@ function FocusIllustration({ active }: { active: boolean }) {
             />
           ))}
         </g>
- 
+
         <ellipse cx="180" cy="306" rx="118" ry="11" opacity="0.75" stroke="var(--foreground)" strokeWidth="5" fill="none" strokeLinecap="round" />
         <ellipse cx="180" cy="306" rx="84" ry="6" opacity="0.45" stroke="var(--foreground)" strokeWidth="3.2" fill="none" strokeLinecap="round" />
- 
+
         <path
           d="M100 150 L260 150 L246 274 Q246 296, 224 296 L136 296 Q114 296, 114 274 Z"
           stroke="var(--foreground)"
@@ -600,7 +622,7 @@ function FocusIllustration({ active }: { active: boolean }) {
         />
         <ellipse cx="180" cy="151" rx="78" ry="9" stroke="var(--primary)" strokeWidth="5" fill="color-mix(in oklab, var(--primary) 22%, transparent)" strokeLinecap="round" />
         <ellipse cx="180" cy="151" rx="58" ry="5" stroke="var(--primary)" strokeWidth="3.2" fill="color-mix(in oklab, var(--primary) 30%, transparent)" strokeLinecap="round" opacity="0.85" />
- 
+
         <path
           d="M260 180 Q308 180, 308 222 Q308 264, 260 264"
           stroke="var(--foreground)"
@@ -614,7 +636,7 @@ function FocusIllustration({ active }: { active: boolean }) {
     </IllustrationShell>
   );
 }
- 
+
 function BrewIllustration({ active }: { active: boolean }) {
   return (
     <IllustrationShell active={active}>
@@ -902,7 +924,7 @@ function BrewIllustration({ active }: { active: boolean }) {
     </IllustrationShell>
   );
 }
- 
+
 function RestIllustration({ active }: { active: boolean }) {
   return (
     <IllustrationShell active={active}>
@@ -911,7 +933,7 @@ function RestIllustration({ active }: { active: boolean }) {
         <circle cx="180" cy="200" r="112" stroke="var(--foreground)" strokeWidth="5" fill="none" strokeLinecap="round" />
         <circle cx="180" cy="200" r="96" stroke="var(--foreground)" strokeWidth="3.2" fill="none" strokeLinecap="round" opacity="0.55" />
         <circle cx="180" cy="200" r="96" fill="color-mix(in oklab, var(--destructive) 10%, transparent)" />
- 
+
         {[22, 22, 22].map((r, i) => (
           <circle
             key={i}
@@ -929,7 +951,7 @@ function RestIllustration({ active }: { active: boolean }) {
             }}
           />
         ))}
- 
+
         <g
           style={{
             transformOrigin: "center",
@@ -955,7 +977,7 @@ function RestIllustration({ active }: { active: boolean }) {
           />
           <path d="M208 224 Q222 222, 234 226" stroke="var(--destructive)" strokeWidth="3.2" fill="none" strokeLinecap="round" opacity="0.7" />
         </g>
- 
+
         <path
           d="M264 128 C 276 108, 256 92, 272 72 C 286 52, 270 32, 284 12"
           stroke="var(--destructive)"
@@ -973,4 +995,4 @@ function RestIllustration({ active }: { active: boolean }) {
       </svg>
     </IllustrationShell>
   );
-}
+};
