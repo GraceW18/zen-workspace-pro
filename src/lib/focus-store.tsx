@@ -8,6 +8,7 @@ import {
   useState,
   type ReactNode,
 } from "react";
+import { useServerFn } from "@tanstack/react-start";
 
 import {
   readTimerState,
@@ -21,14 +22,42 @@ import {
 import {
   readAppState,
   writeAppState,
+  writeAppStateWithoutHistory,
   subscribeToAppState,
   hydrateAppState,
   logStorageDiagnostic,
 } from "./app-store";
 import type { BlockedSite } from "./shared-types";
 
-export type { TimerMode } from  "./timer-store";
+// Server functions — .functions.ts files are callable from the client
+import {
+  getCurrentUser,
+  signInWithPassword,
+  signUpWithPassword,
+  signOut as serverSignOut,
+} from "@/server/auth.functions";
+import { pullUserData, pushKind } from "@/server/sync.functions";
+
+export type { TimerMode } from "./timer-store";
 export type { BlockedSite } from "./shared-types";
+
+// ── Auth types ───────────────────────────────────────────────────────────────
+
+export type AuthMode = "checking" | "anonymous" | "guest" | "signed-in";
+
+export type AuthUser = {
+  id: string;
+  email: string;
+  displayName: string;
+};
+
+export type SignInResult = {
+  success: boolean;
+  error?: string;
+  email?: string;
+};
+
+// ── App domain types ──────────────────────────────────────────────────────────
 
 export type Todo = {
   id: string;
@@ -36,7 +65,7 @@ export type Todo = {
   done: boolean;
   tags: string[];
   createdAt: string;
-  estimate: number; // pomodoros
+  estimate: number;
   source?: "local" | "obsidian" | "notion";
 };
 
@@ -51,17 +80,11 @@ export type Note = {
 export type CalEvent = {
   id: string;
   title: string;
-  start: string; // ISO
-  end: string; // ISO
-  // Was a closed "Work" | "Personal" | "Focus" union sized for mock data.
-  // PRD §8.2.1 requires picking from the user's actual Google calendars
-  // ("Classes", "Personal", excluding a noisy shared work calendar) —
-  // arbitrary names the product doesn't control, so this has to be a
-  // plain string. CalendarPanel's CAL_COLOR map falls back to a default
-  // accent for any name it doesn't recognize.
+  start: string;
+  end: string;
   calendar: string;
   location?: string;
-  calendarId?: string; // Google's calendar id, if synced — not shown, used for re-fetch/dedupe
+  calendarId?: string;
 };
 
 export type Settings = {
@@ -75,10 +98,6 @@ export type Settings = {
   ambientOpacity: number;
 };
 
-// Kept in sync by hand with AppState["integrations"] in app-store.ts —
-// audit §7/PRD §8.2.1: both sides must agree on this shape. `status`
-// carries the "expired" state that a plain `connected` boolean can't
-// represent (needed for the reconnect-vs-connect distinction below).
 export type IntegrationStatus = "disconnected" | "connected" | "expired";
 export type Integrations = {
   google: {
@@ -89,7 +108,12 @@ export type Integrations = {
     selectedCalendars?: { id: string; label: string }[];
     lastSyncedAt?: string;
   };
-  vault: { connected: boolean; status: IntegrationStatus; provider: "obsidian" | "notion"; target?: string };
+  vault: {
+    connected: boolean;
+    status: IntegrationStatus;
+    provider: "obsidian" | "notion";
+    target?: string;
+  };
 };
 
 type AppState = {
@@ -98,21 +122,14 @@ type AppState = {
   blocked: BlockedSite[];
   notes: Note[];
   events: CalEvent[];
-  history: Record<string, number>; // yyyy-mm-dd -> focus minutes
+  history: Record<string, number>;
   background: string | null;
   integrations: Integrations;
 };
 
 type State = AppState & {
   completedRounds: number;
-}
-
-// FEATURE #2 — persistence is now in src/lib/app-store.ts. The key
-// "appState" lives in chrome.storage.local when the extension is reachable
-// (audit P0 #4, PRD §14.2), with a localStorage fallback for non-extension
-// web contexts. The constant below is kept only so the rest of this file
-// compiles while we migrate; new code should import from app-store.ts.
-const APP_STORAGE_KEY = "zhuoton.app.v1";
+};
 
 export function iso(d: Date) {
   return d.toISOString();
@@ -123,11 +140,15 @@ export function dayKey(d: Date) {
   ).padStart(2, "0")}`;
 }
 
-function at(dayOffset: number, hour: number, minute = 0) {
-  const d = new Date();
-  d.setDate(d.getDate() + dayOffset);
-  d.setHours(hour, minute, 0, 0);
-  return iso(d);
+function mergeHistories(
+  local: Record<string, number>,
+  remote: Record<string, number>,
+): Record<string, number> {
+  const merged: Record<string, number> = { ...local };
+  for (const [key, val] of Object.entries(remote)) {
+    merged[key] = Math.max(merged[key] ?? 0, val);
+  }
+  return merged;
 }
 
 const initialAppState: AppState = {
@@ -164,7 +185,7 @@ type Ctx = {
   pause: () => Promise<void>;
   reset: () => Promise<void>;
   skip: () => Promise<void>;
-  setMode: (m: TimerState["mode"]) =>Promise<void>;
+  setMode: (m: TimerState["mode"]) => Promise<void>;
   activeTaskId: string | null;
   setActiveTaskId: (id: string | null) => void;
   // mutations
@@ -181,10 +202,18 @@ type Ctx = {
   removeNote: (id: string) => void;
   setBackground: (data: string | null) => void;
   setIntegrations: (p: Partial<Integrations>) => void;
-  // Real Google Calendar sync (PRD §8) writes fetched events here,
-  // replacing whatever was there wholesale — a Calendar API response is
-  // already the full current picture for the fetched window, not a diff.
   setEvents: (events: CalEvent[]) => void;
+  // auth
+  authMode: AuthMode;
+  currentUser: AuthUser | null;
+  signIn: (email: string, password: string) => Promise<SignInResult>;
+  signUp: (
+    email: string,
+    password: string,
+    displayName?: string,
+  ) => Promise<SignInResult>;
+  signOut: () => Promise<void>;
+  continueAsGuest: () => void;
 };
 
 const FocusContext = createContext<Ctx | null>(null);
@@ -196,13 +225,177 @@ export function FocusProvider({ children }: { children: ReactNode }) {
   const [appHydrated, setAppHydrated] = useState(false);
   const [timerState, setTimerStateLocal] = useState<TimerState>(TIMER_DEFAULTS);
   const [remaining, setRemaining] = useState<number>(TIMER_DEFAULTS.focusMinutes * 60);
-  const [activeTaskId, setActiveTaskId] = useState<string | null>("t1");
+  const [activeTaskId, setActiveTaskId] = useState<string | null>(null);
   const sessionStartRef = useRef<number | null>(null);
 
-  // FEATURE #2 — hydrate from chrome.storage.local (or localStorage
-  // fallback). The extension's background.js writes here too, so this
-  // is how a focus session completed in the popup shows up in the
-  // webapp's heatmap.
+  // ── Auth state ─────────────────────────────────────────────────────────────
+  const [authMode, setAuthMode] = useState<AuthMode>("checking");
+  const [currentUser, setCurrentUser] = useState<AuthUser | null>(null);
+  const d1PushTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  // Server function hooks (must be at top level of the component)
+  const getUserFn = useServerFn(getCurrentUser);
+  const signInFn = useServerFn(signInWithPassword);
+  const signUpFn = useServerFn(signUpWithPassword);
+  const signOutFn = useServerFn(serverSignOut);
+  const pullFn = useServerFn(pullUserData);
+  const pushFn = useServerFn(pushKind);
+
+  // Schedule a debounced push of history to D1 (signed-in only)
+  const schedulePushHistory = useCallback(
+    (history: Record<string, number>) => {
+      if (d1PushTimeoutRef.current) clearTimeout(d1PushTimeoutRef.current);
+      d1PushTimeoutRef.current = setTimeout(() => {
+        void pushFn({
+          kind: "activity",
+          payload: JSON.stringify(history),
+          version: 0,
+        }).catch(() => {
+          // Best-effort — next state change will reschedule
+        });
+      }, 5_000);
+    },
+    [pushFn],
+  );
+
+  // Cleanup debounce timer on unmount
+  useEffect(() => {
+    return () => {
+      if (d1PushTimeoutRef.current) clearTimeout(d1PushTimeoutRef.current);
+    };
+  }, []);
+
+  // ── Auth init: check session on mount ────────────────────────────────────
+  useEffect(() => {
+    let cancelled = false;
+    getUserFn()
+      .then(async (result) => {
+        if (cancelled) return;
+        if (result.mode === "signed-in") {
+          setAuthMode("signed-in");
+          setCurrentUser({
+            id: result.id,
+            email: result.email,
+            displayName: result.displayName,
+          });
+          // Merge D1 activity history with local
+          try {
+            const data = await pullFn({ kinds: ["activity"] });
+            if (!cancelled && data.data["activity"]?.payload) {
+              const remote = JSON.parse(
+                data.data["activity"].payload,
+              ) as Record<string, number>;
+              setAppState((s) => ({
+                ...s,
+                history: mergeHistories(s.history, remote),
+              }));
+            }
+          } catch {
+            // Network error — use local history as-is
+          }
+        } else {
+          // Not signed in — guest mode, clear history for the new session
+          setAuthMode("anonymous");
+          setAppState((s) => ({ ...s, history: {} }));
+        }
+      })
+      .catch(() => {
+        if (cancelled) return;
+        // Session check failed (network error etc) — treat as anonymous
+        setAuthMode("anonymous");
+        setAppState((s) => ({ ...s, history: {} }));
+      });
+    return () => {
+      cancelled = true;
+    };
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // ── Auth actions ──────────────────────────────────────────────────────────
+  const signIn = useCallback(
+    async (email: string, password: string): Promise<SignInResult> => {
+      try {
+        const result = await signInFn({ email, password });
+        if (result.mode === "signed-in") {
+          setAuthMode("signed-in");
+          setCurrentUser({
+            id: result.id,
+            email: result.email,
+            displayName: result.displayName,
+          });
+          // Pull activity from D1 and merge with current session history
+          try {
+            const data = await pullFn({ kinds: ["activity"] });
+            if (data.data["activity"]?.payload) {
+              const remote = JSON.parse(
+                data.data["activity"].payload,
+              ) as Record<string, number>;
+              setAppState((s) => ({
+                ...s,
+                history: mergeHistories(s.history, remote),
+              }));
+            }
+          } catch {
+            // Merge failed — keep current local history
+          }
+          return { success: true, email: result.email };
+        }
+        return { success: false, error: "Sign in failed." };
+      } catch (e) {
+        const error = e instanceof Error ? e.message : "Sign in failed.";
+        return { success: false, error };
+      }
+    },
+    [signInFn, pullFn],
+  );
+
+  const signUp = useCallback(
+    async (
+      email: string,
+      password: string,
+      displayName?: string,
+    ): Promise<SignInResult> => {
+      try {
+        const result = await signUpFn({ email, password, displayName });
+        if (result.mode === "signed-in") {
+          setAuthMode("signed-in");
+          setCurrentUser({
+            id: result.id,
+            email: result.email,
+            displayName: result.displayName,
+          });
+          // New account — no D1 history to pull
+          return { success: true, email: result.email };
+        }
+        return { success: false, error: "Account creation failed." };
+      } catch (e) {
+        const error = e instanceof Error ? e.message : "Account creation failed.";
+        return { success: false, error };
+      }
+    },
+    [signUpFn],
+  );
+
+  const doSignOut = useCallback(async () => {
+    // Update UI immediately (optimistic)
+    setAuthMode("anonymous");
+    setCurrentUser(null);
+    setAppState((s) => ({ ...s, history: {} }));
+    // Revoke session on server (best-effort)
+    try {
+      await signOutFn();
+    } catch {
+      // Ignore — local state is already cleared
+    }
+  }, [signOutFn]);
+
+  const continueAsGuest = useCallback(() => {
+    setAuthMode("guest");
+    // Clear history so the guest session starts fresh
+    setAppState((s) => ({ ...s, history: {} }));
+  }, []);
+
+  // ── App state hydration ──────────────────────────────────────────────────
   useEffect(() => {
     let cancelled = false;
     (async () => {
@@ -224,26 +417,26 @@ export function FocusProvider({ children }: { children: ReactNode }) {
     };
   }, []);
 
-  // FEATURE #2 — persist to chrome.storage.local. The chrome.storage
-  // .onChanged listener below makes this round-trip: writes here fire
-  // for the extension's popup, the in-page panel, and any other webapp
-  // tab (via the webapp-bridge.js content script).
+  // ── Persistence effect: gate history writes on auth mode ─────────────────
   useEffect(() => {
     if (!appHydrated) return;
-    // Fire-and-forget; writeAppState handles its own errors (quota, etc).
-    void writeAppState(appState);
-  }, [appState, appHydrated]);
+    if (authMode === "checking") return; // Don't write until we know the auth mode
 
-  // FEATURE #2 — cross-surface subscription. When ANY writer (extension
-  // popup, extension background, another webapp tab) updates appState,
-  // we re-hydrate. This is what closes the loop for the activity heatmap.
+    if (authMode === "signed-in") {
+      void writeAppState(appState);
+      schedulePushHistory(appState.history);
+    } else {
+      // guest or anonymous — persist everything EXCEPT history
+      // so tasks/notes/settings survive close/reopen but
+      // activity data resets each session
+      void writeAppStateWithoutHistory(appState);
+    }
+  }, [appState, appHydrated, authMode, schedulePushHistory]);
+
+  // ── Cross-surface subscription (extension ↔ webapp) ──────────────────────
   useEffect(() => {
     const unsub = subscribeToAppState((next) => {
       setAppState((s) => {
-        // Don't clobber local in-flight writes. If a write we made
-        // ourselves is echoed back via onChanged, it's the same object
-        // and a no-op via shallow equality; if it's a write from
-        // somewhere else (the extension), we adopt the new values.
         const merged = hydrateAppState(next);
         return {
           ...s,
@@ -255,14 +448,15 @@ export function FocusProvider({ children }: { children: ReactNode }) {
     return unsub;
   }, []);
 
+  // ── Timer state ────────────────────────────────────────────────────────────
   useEffect(() => {
     readTimerState().then((ts) => {
       setTimerStateLocal(ts);
       setRemaining(computeRemaining(ts));
       if (ts.running) {
-        sessionStartRef.current = Date.now() - (
-          ts.focusMinutes * 60_000 - (ts.endsAt ? ts.endsAt - Date.now() : 0)
-        );
+        sessionStartRef.current =
+          Date.now() -
+          (ts.focusMinutes * 60_000 - (ts.endsAt ? ts.endsAt - Date.now() : 0));
       }
     });
     const unsub = subscribeToTimerState((ts) => {
@@ -272,7 +466,7 @@ export function FocusProvider({ children }: { children: ReactNode }) {
     return unsub;
   }, []);
 
-  // ── Countdown tick (reads endsAt, doesn't trust setInterval drift) ─────────
+  // ── Countdown tick ────────────────────────────────────────────────────────
   useEffect(() => {
     if (!timerState.running) return;
     const id = window.setInterval(() => {
@@ -286,13 +480,17 @@ export function FocusProvider({ children }: { children: ReactNode }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [timerState.running, timerState.endsAt]);
 
-  // Log focus minutes to heatmap
+  // ── Heatmap logging ───────────────────────────────────────────────────────
   const logMinutes = useCallback((mins: number) => {
     if (mins <= 0) return;
     const key = dayKey(new Date());
-    setAppState((s) => ({ ...s, history: { ...s.history, [key]: (s.history[key] ?? 0) + mins }, }));
+    setAppState((s) => ({
+      ...s,
+      history: { ...s.history, [key]: (s.history[key] ?? 0) + mins },
+    }));
   }, []);
 
+  // ── Timer advance (interval complete) ────────────────────────────────────
   const advance = useCallback(async () => {
     const ts = await readTimerState();
 
@@ -316,41 +514,33 @@ export function FocusProvider({ children }: { children: ReactNode }) {
       setRemaining(computeRemaining(nextState));
 
       if (appState.settings.autoStartNext) {
-        const breakMins =
-          next === "long" ? ts.longMinutes : ts.shortMinutes;
-
+        const breakMins = next === "long" ? ts.longMinutes : ts.shortMinutes;
         const endsAt = Date.now() + breakMins * 60_000;
-
         const running = await writeTimerState({
           running: true,
           endsAt,
           pausedRemaining: null,
         });
-
         setTimerStateLocal(running);
         setRemaining(computeRemaining(running));
       }
     } else {
-      // Break is finished → return to focus
       const nextState = await writeTimerState({
         mode: "focus",
         running: false,
         endsAt: null,
         pausedRemaining: null,
       });
-
       setTimerStateLocal(nextState);
       setRemaining(computeRemaining(nextState));
 
       if (appState.settings.autoStartNext) {
         const endsAt = Date.now() + ts.focusMinutes * 60_000;
-
         const running = await writeTimerState({
           running: true,
           endsAt,
           pausedRemaining: null,
         });
-
         setTimerStateLocal(running);
         setRemaining(computeRemaining(running));
         sessionStartRef.current = Date.now();
@@ -358,19 +548,20 @@ export function FocusProvider({ children }: { children: ReactNode }) {
     }
   }, [appState.settings.autoStartNext, logMinutes]);
 
-    // Merged state for consumers
-    const state: State = useMemo(
-      () => ({ ...appState, completedRounds: timerState.completedRounds }),
-      [appState, timerState.completedRounds],
-    );
+  // ── Merged state for consumers ────────────────────────────────────────────
+  const state: State = useMemo(
+    () => ({ ...appState, completedRounds: timerState.completedRounds }),
+    [appState, timerState.completedRounds],
+  );
 
-    const totalForMode = totalSecondsForMode({
-      ...timerState,
-      focusMinutes: appState.settings.focusMinutes,
-      shortMinutes: appState.settings.shortMinutes,
-      longMinutes: appState.settings.longMinutes,
-    });
+  const totalForMode = totalSecondsForMode({
+    ...timerState,
+    focusMinutes: appState.settings.focusMinutes,
+    shortMinutes: appState.settings.shortMinutes,
+    longMinutes: appState.settings.longMinutes,
+  });
 
+  // ── Context value ─────────────────────────────────────────────────────────
   const value: Ctx = useMemo(
     () => ({
       state,
@@ -382,8 +573,12 @@ export function FocusProvider({ children }: { children: ReactNode }) {
       setActiveTaskId,
 
       start: async () => {
-        const mins = timerState.mode === "focus"
-          ? appState.settings.focusMinutes : timerState.mode === "short" ? appState.settings.shortMinutes : appState.settings.longMinutes;
+        const mins =
+          timerState.mode === "focus"
+            ? appState.settings.focusMinutes
+            : timerState.mode === "short"
+              ? appState.settings.shortMinutes
+              : appState.settings.longMinutes;
         const durationMs = timerState.pausedRemaining ?? mins * 60_000;
         const endsAt = Date.now() + durationMs;
         const next = await writeTimerState({
@@ -400,11 +595,11 @@ export function FocusProvider({ children }: { children: ReactNode }) {
           sessionStartRef.current = Date.now();
         }
       },
+
       pause: async () => {
         const pausedRemaining = timerState.endsAt
           ? Math.max(0, timerState.endsAt - Date.now())
           : null;
-        // Log partial focus minutes on pause
         if (timerState.mode === "focus" && sessionStartRef.current !== null) {
           const elapsed = Math.round((Date.now() - sessionStartRef.current) / 60_000);
           logMinutes(elapsed);
@@ -417,6 +612,7 @@ export function FocusProvider({ children }: { children: ReactNode }) {
         });
         setTimerStateLocal(next);
       },
+
       reset: async () => {
         if (timerState.mode === "focus" && sessionStartRef.current !== null) {
           const elapsed = Math.round((Date.now() - sessionStartRef.current) / 60_000);
@@ -429,16 +625,20 @@ export function FocusProvider({ children }: { children: ReactNode }) {
           pausedRemaining: null,
         });
         setTimerStateLocal(next);
-        setRemaining(totalSecondsForMode({
-          ...next,
-          focusMinutes: appState.settings.focusMinutes,
-          shortMinutes: appState.settings.shortMinutes,
-          longMinutes: appState.settings.longMinutes,
-        }));
+        setRemaining(
+          totalSecondsForMode({
+            ...next,
+            focusMinutes: appState.settings.focusMinutes,
+            shortMinutes: appState.settings.shortMinutes,
+            longMinutes: appState.settings.longMinutes,
+          }),
+        );
       },
+
       skip: async () => {
         await advance();
       },
+
       setMode: async (m) => {
         if (timerState.mode === "focus" && sessionStartRef.current !== null) {
           const elapsed = Math.round((Date.now() - sessionStartRef.current) / 60_000);
@@ -452,19 +652,24 @@ export function FocusProvider({ children }: { children: ReactNode }) {
           pausedRemaining: null,
         });
         setTimerStateLocal(next);
-        setRemaining(totalSecondsForMode({
-          ...next,
-          focusMinutes: appState.settings.focusMinutes,
-          shortMinutes: appState.settings.shortMinutes,
-          longMinutes: appState.settings.longMinutes,
-        }));
+        setRemaining(
+          totalSecondsForMode({
+            ...next,
+            focusMinutes: appState.settings.focusMinutes,
+            shortMinutes: appState.settings.shortMinutes,
+            longMinutes: appState.settings.longMinutes,
+          }),
+        );
       },
+
       update: (fn) => setAppState(fn),
+
       setSettings: (p) =>
-        setAppState((s) => {
-          const settings = { ...s.settings, ...p };
-          return { ...s, settings };
-        }),
+        setAppState((s) => ({
+          ...s,
+          settings: { ...s.settings, ...p },
+        })),
+
       addTodo: (title, tags, estimate) =>
         setAppState((s) => ({
           ...s,
@@ -481,30 +686,37 @@ export function FocusProvider({ children }: { children: ReactNode }) {
             ...s.todos,
           ],
         })),
+
       toggleTodo: (id) =>
         setAppState((s) => ({
           ...s,
           todos: s.todos.map((t) => (t.id === id ? { ...t, done: !t.done } : t)),
         })),
+
       removeTodo: (id) =>
         setAppState((s) => ({ ...s, todos: s.todos.filter((t) => t.id !== id) })),
+
       addBlocked: (host) =>
         setAppState((s) => ({
           ...s,
           blocked: [{ id: uid(), host, enabled: true, strict: false }, ...s.blocked],
         })),
+
       toggleBlocked: (id) =>
         setAppState((s) => ({
           ...s,
           blocked: s.blocked.map((b) => (b.id === id ? { ...b, enabled: !b.enabled } : b)),
         })),
+
       setStrict: (id, strict) =>
         setAppState((s) => ({
           ...s,
           blocked: s.blocked.map((b) => (b.id === id ? { ...b, strict } : b)),
         })),
+
       removeBlocked: (id) =>
         setAppState((s) => ({ ...s, blocked: s.blocked.filter((b) => b.id !== id) })),
+
       saveNote: (note) =>
         setAppState((s) => ({
           ...s,
@@ -512,12 +724,24 @@ export function FocusProvider({ children }: { children: ReactNode }) {
             ? s.notes.map((n) => (n.id === note.id ? note : n))
             : [note, ...s.notes],
         })),
+
       removeNote: (id) =>
         setAppState((s) => ({ ...s, notes: s.notes.filter((n) => n.id !== id) })),
+
       setBackground: (data) => setAppState((s) => ({ ...s, background: data })),
+
       setIntegrations: (p) =>
         setAppState((s) => ({ ...s, integrations: { ...s.integrations, ...p } })),
+
       setEvents: (events) => setAppState((s) => ({ ...s, events })),
+
+      // Auth
+      authMode,
+      currentUser,
+      signIn,
+      signUp,
+      signOut: doSignOut,
+      continueAsGuest,
     }),
     [
       state,
@@ -528,8 +752,15 @@ export function FocusProvider({ children }: { children: ReactNode }) {
       appState.settings,
       advance,
       logMinutes,
+      authMode,
+      currentUser,
+      signIn,
+      signUp,
+      doSignOut,
+      continueAsGuest,
     ],
   );
+
   return <FocusContext.Provider value={value}>{children}</FocusContext.Provider>;
 }
 

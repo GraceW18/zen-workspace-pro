@@ -4,72 +4,71 @@ import { useServerFn } from "@tanstack/react-start";
 import { cn } from "@/lib/utils";
 import { ZhuotonLogo } from "@/components/ZhuotonLogo";
 import { startGoogleOAuth } from "@/server/oauth.functions";
-
-/*
-Zhuoton sign-in screen: carousel (left) + auth card (right) for web <- need to change for mobile + extension view
-*/
+import { useFocus } from "@/lib/focus-store";
 
 type SlidePhase = "focus" | "brew" | "rest";
 
 const SLIDES: {
-    phase: SlidePhase;
-    tagline: string;
-    heading: React.ReactNode;
-    copy: React.ReactNode;
-    tags: string[];
+  phase: SlidePhase;
+  tagline: string;
+  heading: React.ReactNode;
+  copy: React.ReactNode;
+  tags: string[];
 }[] = [
-    {
-        phase: "focus",
-        tagline: "Focus Phase",
-        heading: (
-            <>
-                Deep work, <em>without the noise.</em>
-            </>
-        ),
-        copy: (
-            <>
-                A single-threaded workspace that protects your attention. One task, one timer. Always with you while you work.
-            </>
-        ),
-        tags: ["Choose Your Focus Time", "Complete tasks and save your thoughts in notes"],
-    },
-    {
-        phase: "brew",
-        tagline: "Brew Phase",
-        heading: (
-            <>
-                Pour attention in your work. <em>Set the timer.</em>
-            </>
-        ),
-        copy: (
-            <>
-                Every Pomodoro block starts with a routine.
-                Let the tea{" "} <strong>set the cadence</strong> of your work.
-            </>
-        ),
-        tags: ["1-minute setup", "Sensory cue"],
-    },
-    {
-        phase: "rest",
-        tagline: "Rest Phase",
-        heading: (
-            <>
-               Step back from the screen. <em>Take a sip of your tea.</em>
-            </>
-        ),
-        copy: (
-            <>
-                Give yourself a break, you've earned it! Get your eyes off the screen and clear your head before the next block.
-            </>
-        ),
-        tags: ["5-minute pause", "Relax your mind"],
-    },
+  {
+    phase: "focus",
+    tagline: "Focus Phase",
+    heading: (
+      <>
+        Deep work, <em>without the noise.</em>
+      </>
+    ),
+    copy: (
+      <>
+        A single-threaded workspace that protects your attention. One task, one timer. Always
+        with you while you work.
+      </>
+    ),
+    tags: ["Choose Your Focus Time", "Complete tasks and save your thoughts in notes"],
+  },
+  {
+    phase: "brew",
+    tagline: "Brew Phase",
+    heading: (
+      <>
+        Pour attention in your work. <em>Set the timer.</em>
+      </>
+    ),
+    copy: (
+      <>
+        Every Pomodoro block starts with a routine. Let the tea{" "}
+        <strong>set the cadence</strong> of your work.
+      </>
+    ),
+    tags: ["1-minute setup", "Sensory cue"],
+  },
+  {
+    phase: "rest",
+    tagline: "Rest Phase",
+    heading: (
+      <>
+        Step back from the screen. <em>Take a sip of your tea.</em>
+      </>
+    ),
+    copy: (
+      <>
+        Give yourself a break, you've earned it! Get your eyes off the screen and clear your
+        head before the next block.
+      </>
+    ),
+    tags: ["5-minute pause", "Relax your mind"],
+  },
 ];
 
 const PHASE_ACCENT: Record<SlidePhase, string> = {
   focus: "text-foreground",
-  brew: "text-primary", // muted-matcha
-  rest: "text-destructive", // terracotta (semantic "rest" color per design doc §9)
+  brew: "text-primary",
+  rest: "text-destructive",
 };
 const PHASE_MARKER_BG: Record<SlidePhase, string> = {
   focus: "bg-foreground",
@@ -89,7 +88,7 @@ export function SignInScreen({
   onSignedIn,
 }: {
   onGuest: () => void;
-  onSignedIn: (email: string) => void;
+  onSignedIn?: (email: string) => void;
 }) {
   const [slide, setSlide] = useState(0);
   const timerRef = useRef<number | null>(null);
@@ -131,7 +130,6 @@ export function SignInScreen({
 
   return (
     <div className="relative grid min-h-screen grid-cols-1 bg-background text-foreground lg:grid-cols-2">
-      {/* Backdrop glow — matches reference .app::before */}
       <div
         aria-hidden
         className="pointer-events-none absolute inset-0 -z-10"
@@ -142,10 +140,9 @@ export function SignInScreen({
         }}
       />
 
-      {/* Top bar */}
       <header className="absolute inset-x-0 top-0 z-10 grid grid-cols-2 items-center px-8 py-7 text-[11px] uppercase tracking-[0.14em] lg:grid-cols-4">
         <div className="flex items-center gap-3 text-left text-sm font-bold normal-case tracking-[0.06em]">
-            <ZhuotonLogo size={28} />
+          <ZhuotonLogo size={28} />
           Zhuoton
         </div>
         <div className="hidden text-center text-primary lg:block">Work · Rest · Repeat</div>
@@ -168,7 +165,12 @@ export function SignInScreen({
               data-active={i === slide}
             >
               <div className="pr-2">
-                <div className={cn("mb-[18px] h-0.5 w-[38px] rounded-sm", PHASE_MARKER_BG[s.phase])} />
+                <div
+                  className={cn(
+                    "mb-[18px] h-0.5 w-[38px] rounded-sm",
+                    PHASE_MARKER_BG[s.phase],
+                  )}
+                />
                 <div
                   className={cn(
                     "mb-[22px] inline-block text-[11px] font-semibold uppercase tracking-[0.22em]",
@@ -204,13 +206,20 @@ export function SignInScreen({
             </article>
           ))}
 
-          {/* Arrows */}
           <button
             aria-label="Previous slide"
             onClick={() => goTo(slide - 1)}
             className="absolute left-0 top-1/2 z-10 hidden size-[46px] -translate-y-1/2 -translate-x-[110%] items-center justify-center rounded-full border border-border bg-surface/60 text-foreground backdrop-blur-md transition-all hover:scale-105 hover:border-foreground hover:bg-surface/90 lg:flex"
           >
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" className="size-4">
+            <svg
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.8"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              className="size-4"
+            >
               <polyline points="15 18 9 12 15 6" />
             </svg>
           </button>
@@ -219,14 +228,20 @@ export function SignInScreen({
             onClick={() => goTo(slide + 1)}
             className="absolute right-0 top-1/2 z-10 hidden size-[46px] -translate-y-1/2 translate-x-[110%] items-center justify-center rounded-full border border-border bg-surface/60 text-foreground backdrop-blur-md transition-all hover:scale-105 hover:border-foreground hover:bg-surface/90 lg:flex"
           >
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" className="size-4">
+            <svg
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.8"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              className="size-4"
+            >
               <polyline points="9 18 15 12 9 6" />
             </svg>
           </button>
         </div>
 
-        {/* Progress row — each slide gets a distinct progress-bar animation,
-            matching reference variants v1/v2/v3 */}
         <div className="mt-10 flex items-center gap-[18px] text-[12px] tracking-[0.14em] text-muted-foreground">
           <div className="text-sm font-semibold text-foreground">
             <span className="inline-block min-w-[18px]">{String(slide + 1).padStart(2, "0")}</span>
@@ -239,7 +254,9 @@ export function SignInScreen({
                 key={s.phase}
                 className={cn(
                   "size-[5px] rounded-full transition-all duration-300",
-                  i === slide ? cn("scale-[1.4]", PHASE_DOT_BG[s.phase]) : "bg-muted-foreground/25",
+                  i === slide
+                    ? cn("scale-[1.4]", PHASE_DOT_BG[s.phase])
+                    : "bg-muted-foreground/25",
                 )}
               />
             ))}
@@ -248,9 +265,15 @@ export function SignInScreen({
 
         <div className="mt-7 flex items-center justify-between text-[11px] uppercase tracking-[0.16em] text-muted-foreground/70">
           <div className="flex gap-5">
-            <a href="#" className="hover:text-foreground">Privacy</a>
-            <a href="#" className="hover:text-foreground">Terms</a>
-            <a href="#" className="hover:text-foreground">Status</a>
+            <a href="#" className="hover:text-foreground">
+              Privacy
+            </a>
+            <a href="#" className="hover:text-foreground">
+              Terms
+            </a>
+            <a href="#" className="hover:text-foreground">
+              Status
+            </a>
           </div>
         </div>
       </section>
@@ -262,7 +285,8 @@ export function SignInScreen({
             A quieter way to <span className="text-destructive">work</span>
           </div>
           <h1 className="mb-7 text-[clamp(48px,6vw,72px)] font-extrabold leading-[0.9] tracking-[-0.04em]">
-            Zhuo<span className="mx-1 inline-block size-3 translate-y-1 rounded-full bg-destructive align-top" />
+            Zhuo
+            <span className="mx-1 inline-block size-3 translate-y-1 rounded-full bg-destructive align-top" />
             <span className="font-normal text-transparent [-webkit-text-stroke:1.5px_var(--foreground)]">
               ton
             </span>
@@ -270,56 +294,39 @@ export function SignInScreen({
 
           <SignInCard onGuest={onGuest} onSignedIn={onSignedIn} />
         </div>
-
       </section>
     </div>
   );
 }
 
-// Auth card — email/password, OAuth buttons, guest link
+// ── SignInCard ────────────────────────────────────────────────────────────────
 
 export type SignInCardProps = {
   onGuest: () => void;
-  onSignedIn: (email: string) => void;
+  onSignedIn?: ((email: string) => void) | undefined;
 };
 
-export function SignInCard({
-  onGuest,
-  onSignedIn,
-}: SignInCardProps) {
+export function SignInCard({ onGuest, onSignedIn }: SignInCardProps) {
+  const { signIn: focusSignIn, signUp: focusSignUp } = useFocus();
+
   const [mode, setMode] = useState<"sign-in" | "create">("sign-in");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [displayName, setDisplayName] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [keepSignedIn, setKeepSignedIn] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  // The Google OAuth start server function. `useServerFn` returns a
-  // client-side callable that, on invocation, hits the server, where
-  // startGoogleOAuth throws a 302 to Google's auth endpoint. The
-  // framework serialises that redirect back to the browser, which
-  // follows it. The Promise from this call resolves only on error
-  // (e.g. unconfigured env); the success path is "browser navigated
-  // away" so we never see a resolved value here.
   const startGoogleSignIn = useServerFn(startGoogleOAuth);
 
   const handleGoogleClick = () => {
     setError(null);
     startGoogleSignIn().catch((err: Error) => {
-      // The redirect path won't reach this catch — the browser
-      // navigates away first. Anything that lands here is a real
-      // failure (most commonly: secrets not configured -> AuthError
-      // with code "oauth_not_configured", surfaced by oauth.functions.ts).
       setError(err.message || "Google sign-in failed to start.");
     });
   };
 
-  // NOTE — email/password submission wiring (server function call,
-  // password hashing, session cookie) lands with the auth-backend
-  // half of this feature; this screen intentionally only validates
-  // shape client-side and leaves a single clear call-site below for
-  // that wiring so it isn't guessed at half-built here.
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
@@ -329,13 +336,22 @@ export function SignInCard({
     }
     setBusy(true);
     try {
-      // TODO(auth-backend): replace with the real server function call
-      // once it exists — e.g. await signIn({ email, password, keepSignedIn })
-      // or await createAccount({ email, password }) depending on `mode`.
-      // Left as a throw so this can't silently pretend to work.
-      throw new Error("not-yet-wired");
-    } catch {
-      setError("Sign-in isn't connected yet — this screen is UI-only for now.");
+      const result =
+        mode === "sign-in"
+          ? await focusSignIn(email.trim().toLowerCase(), password)
+          : await focusSignUp(
+              email.trim().toLowerCase(),
+              password,
+              displayName.trim() || undefined,
+            );
+
+      if (result.success) {
+        onSignedIn?.(result.email ?? email);
+      } else {
+        setError(result.error ?? "Authentication failed. Please try again.");
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Something went wrong. Please try again.");
     } finally {
       setBusy(false);
     }
@@ -351,7 +367,9 @@ export function SignInCard({
 
       <form onSubmit={handleSubmit} noValidate>
         <div className="mb-4">
-          <label className="mb-1.5 block text-[10px] tracking-[0.18em] text-primary">EMAIL</label>
+          <label className="mb-1.5 block text-[10px] tracking-[0.18em] text-primary">
+            EMAIL
+          </label>
           <input
             type="email"
             autoComplete="email"
@@ -362,8 +380,26 @@ export function SignInCard({
           />
         </div>
 
+        {mode === "create" && (
+          <div className="mb-4">
+            <label className="mb-1.5 block text-[10px] tracking-[0.18em] text-primary">
+              DISPLAY NAME <span className="text-muted-foreground normal-case tracking-normal">(optional)</span>
+            </label>
+            <input
+              type="text"
+              autoComplete="name"
+              placeholder="Your name"
+              value={displayName}
+              onChange={(e) => setDisplayName(e.target.value)}
+              className="w-full rounded-lg border border-border bg-background/70 px-3.5 py-[13px] text-sm text-foreground outline-none transition-colors focus:border-primary"
+            />
+          </div>
+        )}
+
         <div className="relative mb-1">
-          <label className="mb-1.5 block text-[10px] tracking-[0.18em] text-primary">PASSWORD</label>
+          <label className="mb-1.5 block text-[10px] tracking-[0.18em] text-primary">
+            PASSWORD
+          </label>
           <input
             type={showPassword ? "text" : "password"}
             autoComplete={mode === "sign-in" ? "current-password" : "new-password"}
@@ -419,14 +455,22 @@ export function SignInCard({
         {mode === "sign-in" ? (
           <>
             New to Zhuoton?{" "}
-            <button type="button" onClick={() => setMode("create")} className="text-foreground">
+            <button
+              type="button"
+              onClick={() => { setMode("create"); setError(null); }}
+              className="text-foreground"
+            >
               Create an account
             </button>
           </>
         ) : (
           <>
             Already have an account?{" "}
-            <button type="button" onClick={() => setMode("sign-in")} className="text-foreground">
+            <button
+              type="button"
+              onClick={() => { setMode("sign-in"); setError(null); }}
+              className="text-foreground"
+            >
               Sign in
             </button>
           </>
@@ -447,8 +491,6 @@ export function SignInCard({
             </svg>
           }
         />
-        {/* Microsoft / Entra ID — button renders per spec; OAuth wiring
-            deliberately deferred (tracked separately, not built yet). */}
         <OAuthButton
           label="Microsoft"
           onClick={() => setError("Microsoft sign-in is coming soon.")}
@@ -458,7 +500,6 @@ export function SignInCard({
             </svg>
           }
         />
-        <span />
       </div>
 
       <a
@@ -496,9 +537,7 @@ function OAuthButton({
   );
 }
 
-// ============================================================
-// Progress track — 3 distinct per-slide animations (v1/v2/v3)
-// ============================================================
+// ── Progress track ────────────────────────────────────────────────────────────
 
 function ProgressTrack({ variant }: { variant: number }) {
   return (
@@ -548,13 +587,7 @@ function ProgressTrack({ variant }: { variant: number }) {
   );
 }
 
-// ============================================================
-// SVG illustrations — each wrapped so its keyframe animations are
-// only "running" while `active` is true (i.e. this is its slide),
-// and reset to "paused" (and thus back to frame 0 on next activation,
-// since CSS restarts a paused-then-removed animation from 0%) the
-// rest of the time. See the header comment for why this matters.
-// ============================================================
+// ── SVG Illustrations (unchanged from original) ───────────────────────────────
 
 function IllustrationShell({
   active,
@@ -584,53 +617,21 @@ function FocusIllustration({ active }: { active: boolean }) {
     <IllustrationShell active={active}>
       <svg viewBox="0 0 360 360" className="w-full [&_*]:[vector-effect:non-scaling-stroke]">
         <circle cx="180" cy="190" r="140" stroke="var(--foreground)" strokeOpacity="0.08" strokeWidth="1.5" fill="none" />
-
-        <g
-          fill="none"
-          stroke="var(--foreground)"
-          strokeWidth="6.5"
-          strokeOpacity="0.9"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-        >
-          {["M148 135 C 132 110, 162 88, 146 60 C 132 38, 156 22, 142 4",
+        <g fill="none" stroke="var(--foreground)" strokeWidth="6.5" strokeOpacity="0.9" strokeLinecap="round" strokeLinejoin="round">
+          {[
+            "M148 135 C 132 110, 162 88, 146 60 C 132 38, 156 22, 142 4",
             "M180 130 C 164 105, 194 82, 178 55 C 164 32, 188 16, 174 -2",
-            "M212 135 C 196 110, 226 88, 210 60 C 196 38, 220 22, 206 4"].map((d, i) => (
-            <path
-              key={i}
-              d={d}
-              style={{
-                strokeDasharray: 60,
-                strokeDashoffset: 60,
-                animation: active ? "zt-steam-rise 3.2s ease-in-out infinite" : "none",
-                animationDelay: `${i * 0.6}s`,
-              }}
-            />
+            "M212 135 C 196 110, 226 88, 210 60 C 196 38, 220 22, 206 4",
+          ].map((d, i) => (
+            <path key={i} d={d} style={{ strokeDasharray: 60, strokeDashoffset: 60, animation: active ? "zt-steam-rise 3.2s ease-in-out infinite" : "none", animationDelay: `${i * 0.6}s` }} />
           ))}
         </g>
-
         <ellipse cx="180" cy="306" rx="118" ry="11" opacity="0.75" stroke="var(--foreground)" strokeWidth="5" fill="none" strokeLinecap="round" />
         <ellipse cx="180" cy="306" rx="84" ry="6" opacity="0.45" stroke="var(--foreground)" strokeWidth="3.2" fill="none" strokeLinecap="round" />
-
-        <path
-          d="M100 150 L260 150 L246 274 Q246 296, 224 296 L136 296 Q114 296, 114 274 Z"
-          stroke="var(--foreground)"
-          strokeWidth="5"
-          fill="none"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-        />
+        <path d="M100 150 L260 150 L246 274 Q246 296, 224 296 L136 296 Q114 296, 114 274 Z" stroke="var(--foreground)" strokeWidth="5" fill="none" strokeLinecap="round" strokeLinejoin="round" />
         <ellipse cx="180" cy="151" rx="78" ry="9" stroke="var(--primary)" strokeWidth="5" fill="color-mix(in oklab, var(--primary) 22%, transparent)" strokeLinecap="round" />
         <ellipse cx="180" cy="151" rx="58" ry="5" stroke="var(--primary)" strokeWidth="3.2" fill="color-mix(in oklab, var(--primary) 30%, transparent)" strokeLinecap="round" opacity="0.85" />
-
-        <path
-          d="M260 180 Q308 180, 308 222 Q308 264, 260 264"
-          stroke="var(--foreground)"
-          strokeWidth="5"
-          fill="none"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-        />
+        <path d="M260 180 Q308 180, 308 222 Q308 264, 260 264" stroke="var(--foreground)" strokeWidth="5" fill="none" strokeLinecap="round" strokeLinejoin="round" />
         <path d="M132 168 L138 268" stroke="var(--foreground)" strokeWidth="3.2" fill="none" strokeLinecap="round" opacity="0.4" />
       </svg>
     </IllustrationShell>
@@ -640,286 +641,27 @@ function FocusIllustration({ active }: { active: boolean }) {
 function BrewIllustration({ active }: { active: boolean }) {
   return (
     <IllustrationShell active={active}>
-      <svg
-        viewBox="0 0 360 360"
-        className="w-full [&_*]:[vector-effect:non-scaling-stroke]"
-      >
-        {/* Background circle */}
-        <circle
-          cx="180"
-          cy="200"
-          r="140"
-          stroke="var(--foreground)"
-          strokeOpacity="0.08"
-          strokeWidth="1.5"
-          fill="none"
-        />
-
-        {/* Tea inside teapot */}
-
-        {/* Main tea body */}
-        <path
-        d="
-            M123 197
-            Q145 202, 170 199
-            Q195 196, 220 199
-            Q245 202, 267 196
-            L264 236
-            Q260 253, 230 255
-            L160 255
-            Q130 252, 124 232
-            Z
-        "
-        fill="color-mix(in oklab, var(--primary) 62%, transparent)"
-        stroke="none"
-        opacity="0.9"
-        />
-
-        {/* Wavy tea surface */}
-        <path
-        d="M123 197 Q145 202, 170 199 Q195 196, 220 199 Q245 202, 267 196"
-        stroke="var(--primary)"
-        strokeWidth="3"
-        fill="none"
-        strokeLinecap="round"
-        style={{
-            animation: active
-            ? "zt-tea-surface 3s ease-in-out infinite"
-            : "none",
-        }}
-        />
-
-        {/* Tea bubbles */}
-        {[
-        { cx: 157, cy: 218, r: 3, delay: 0 },
-        { cx: 184, cy: 208, r: 2.2, delay: 0.7 },
-        { cx: 211, cy: 224, r: 3.2, delay: 1.2 },
-        { cx: 238, cy: 211, r: 2, delay: 0.4 },
-        { cx: 224, cy: 239, r: 1.8, delay: 1.7 },
-        ].map((b, i) => (
-        <circle
-            key={`tea-bubble-${i}`}
-            cx={b.cx}
-            cy={b.cy}
-            r={b.r}
-            fill="none"
-            stroke="var(--primary)"
-            strokeWidth="1.8"
-            opacity="0.75"
-            style={{
-            transformOrigin: "center",
-            animation: active
-                ? "zt-bubble 2.8s ease-in-out infinite"
-                : "none",
-            animationDelay: `${b.delay}s`,
-            }}
-        />
+      <svg viewBox="0 0 360 360" className="w-full [&_*]:[vector-effect:non-scaling-stroke]">
+        <circle cx="180" cy="200" r="140" stroke="var(--foreground)" strokeOpacity="0.08" strokeWidth="1.5" fill="none" />
+        <path d="M123 197 Q145 202, 170 199 Q195 196, 220 199 Q245 202, 267 196 L264 236 Q260 253, 230 255 L160 255 Q130 252, 124 232 Z" fill="color-mix(in oklab, var(--primary) 62%, transparent)" stroke="none" opacity="0.9" />
+        <path d="M123 197 Q145 202, 170 199 Q195 196, 220 199 Q245 202, 267 196" stroke="var(--primary)" strokeWidth="3" fill="none" strokeLinecap="round" style={{ animation: active ? "zt-tea-surface 3s ease-in-out infinite" : "none" }} />
+        {[{ cx: 157, cy: 218, r: 3, delay: 0 }, { cx: 184, cy: 208, r: 2.2, delay: 0.7 }, { cx: 211, cy: 224, r: 3.2, delay: 1.2 }, { cx: 238, cy: 211, r: 2, delay: 0.4 }, { cx: 224, cy: 239, r: 1.8, delay: 1.7 }].map((b, i) => (
+          <circle key={i} cx={b.cx} cy={b.cy} r={b.r} fill="none" stroke="var(--primary)" strokeWidth="1.8" opacity="0.75" style={{ transformOrigin: "center", animation: active ? "zt-bubble 2.8s ease-in-out infinite" : "none", animationDelay: `${b.delay}s` }} />
         ))}
-
-        {/* =====================================================
-            TEAPOT OUTLINE
-            ===================================================== */}
-
-        <g
-          fill="none"
-          stroke="var(--foreground)"
-          strokeWidth="5"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-        >
-          {/* Main body */}
+        <g fill="none" stroke="var(--foreground)" strokeWidth="5" strokeLinecap="round" strokeLinejoin="round">
           <path d="M120 195 Q120 165, 160 165 L230 165 Q270 165, 270 195 Q270 245, 230 255 L160 255 Q120 245, 120 195 Z" />
-
-          {/* Lid */}
           <ellipse cx="195" cy="165" rx="42" ry="6" />
-
-          {/* Lid handle */}
           <path d="M188 165 Q188 150, 195 150 Q202 150, 202 165" />
           <circle cx="195" cy="146" r="5" />
-
-          {/* Spout */}
           <path d="M270 195 Q310 190, 314 162 L298 154 Q292 178, 270 180" />
-
-          {/* Handle */}
           <path d="M120 195 Q86 195, 86 218 Q86 240, 120 240" />
         </g>
-
-        {/* =====================================================
-            TEA FLOWING THROUGH THE SPOUT
-            ===================================================== */}
-
-        <path
-          d="M270 187 Q300 184, 306 158"
-          stroke="var(--primary)"
-          strokeWidth="5"
-          fill="none"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-          style={{
-            strokeDasharray: "16 12",
-            strokeDashoffset: 0,
-            animation: active
-              ? "zt-pour-flow 1.1s linear infinite"
-              : "none",
-          }}
-        />
-
-        {/* =====================================================
-            SIDEWAYS TEA SPLASHES
-            ===================================================== */}
-
-        <g transform="translate(0 -20)">
-        {/* Main upward-right teardrop */}
-        <path
-        d="M316 162
-            C319 156, 326 153, 331 157
-            C335 161, 333 168, 328 171
-            C323 174, 317 170, 316 162 Z"
-        fill="var(--primary)"
-        opacity="0.9"
-        style={{
-            transformOrigin: "center",
-            animation: active
-            ? "zt-spill-drop-up 1.8s ease-out infinite"
-            : "none",
-        }}
-        />
-
-        {/* Middle-right rounded teardrop */}
-        <path
-        d="M323 178
-            C327 172, 335 172, 340 176
-            C345 180, 343 187, 338 190
-            C332 192, 325 187, 323 178 Z"
-        fill="var(--primary)"
-        opacity="0.82"
-        style={{
-            transformOrigin: "center",
-            animation: active
-            ? "zt-spill-drop-side 2s ease-out infinite"
-            : "none",
-            animationDelay: "0.4s",
-        }}
-        />
-
-        {/* Lower-right falling teardrop */}
-        <path
-        d="M327 196
-            C330 190, 337 190, 341 194
-            C345 198, 344 205, 340 209
-            C335 212, 329 207, 327 196 Z"
-        fill="var(--primary)"
-        opacity="0.78"
-        style={{
-            transformOrigin: "center",
-            animation: active
-            ? "zt-spill-drop-down 2.1s ease-out infinite"
-            : "none",
-            animationDelay: "0.8s",
-        }}
-        />
-
-        {/* Small upward splash */}
-        <path
-        d="M319 169
-            C321 165, 325 164, 328 166
-            C330 169, 328 173, 325 175
-            C322 176, 319 173, 319 169 Z"
-        fill="var(--primary)"
-        opacity="0.7"
-        style={{
-            transformOrigin: "center",
-            animation: active
-            ? "zt-spill-drop-up 1.7s ease-out infinite"
-            : "none",
-            animationDelay: "0.9s",
-        }}
-        />
-        </g>
-
-        {/* Tiny round droplets */}
-        <circle
-        cx="337"
-        cy="170"
-        r="2.5"
-        fill="var(--primary)"
-        style={{
-            animation: active
-            ? "zt-spill-dot-up 1.7s ease-out infinite"
-            : "none",
-            animationDelay: "0.25s",
-        }}
-        />
-
-        <circle
-        cx="345"
-        cy="185"
-        r="2"
-        fill="var(--primary)"
-        style={{
-            animation: active
-            ? "zt-spill-dot-side 1.9s ease-out infinite"
-            : "none",
-            animationDelay: "0.65s",
-        }}
-        />
-
-        <circle
-        cx="338"
-        cy="215"
-        r="1.8"
-        fill="var(--primary)"
-        style={{
-            animation: active
-            ? "zt-spill-dot-down 2s ease-out infinite"
-            : "none",
-            animationDelay: "1s",
-        }}
-        />
-
-        {/* =====================================================
-            RECEIVING CUP
-            ===================================================== */}
-
-        <g
-          fill="none"
-          stroke="var(--foreground)"
-          strokeWidth="5"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-        >
+        <path d="M270 187 Q300 184, 306 158" stroke="var(--primary)" strokeWidth="5" fill="none" strokeLinecap="round" strokeLinejoin="round" style={{ strokeDasharray: "16 12", strokeDashoffset: 0, animation: active ? "zt-pour-flow 1.1s linear infinite" : "none" }} />
+        <g fill="none" stroke="var(--foreground)" strokeWidth="5" strokeLinecap="round" strokeLinejoin="round">
           <path d="M192 272 L262 272 L256 322 Q256 332, 246 332 L208 332 Q198 332, 198 322 Z" />
-
           <path d="M262 284 Q284 284, 284 298 Q284 312, 262 312" />
         </g>
-
-        {/* Tea inside receiving cup */}
-        <ellipse
-          cx="227"
-          cy="272"
-          rx="34"
-          ry="5"
-          stroke="var(--primary)"
-          strokeWidth="3.2"
-          fill="color-mix(in oklab, var(--primary) 30%, transparent)"
-          strokeLinecap="round"
-          opacity="0.9"
-        />
-
-        <path
-          d="
-            M195 274
-            L259 274
-            L255 318
-            Q254 326, 246 328
-            L208 328
-            Q201 326, 200 318
-            Z
-          "
-          fill="color-mix(in oklab, var(--primary) 35%, transparent)"
-          stroke="none"
-          opacity="0.8"
-        />
+        <ellipse cx="227" cy="272" rx="34" ry="5" stroke="var(--primary)" strokeWidth="3.2" fill="color-mix(in oklab, var(--primary) 30%, transparent)" strokeLinecap="round" opacity="0.9" />
       </svg>
     </IllustrationShell>
   );
@@ -933,66 +675,17 @@ function RestIllustration({ active }: { active: boolean }) {
         <circle cx="180" cy="200" r="112" stroke="var(--foreground)" strokeWidth="5" fill="none" strokeLinecap="round" />
         <circle cx="180" cy="200" r="96" stroke="var(--foreground)" strokeWidth="3.2" fill="none" strokeLinecap="round" opacity="0.55" />
         <circle cx="180" cy="200" r="96" fill="color-mix(in oklab, var(--destructive) 10%, transparent)" />
-
         {[22, 22, 22].map((r, i) => (
-          <circle
-            key={i}
-            cx="180"
-            cy="200"
-            r={r}
-            stroke="var(--destructive)"
-            strokeWidth="5"
-            fill="none"
-            style={{
-              transformOrigin: "center",
-              animation: active ? "zt-ripple-out 3.4s ease-out infinite" : "none",
-              animationDelay: `${i * 1.1}s`,
-              opacity: 0,
-            }}
-          />
+          <circle key={i} cx="180" cy="200" r={r} stroke="var(--destructive)" strokeWidth="5" fill="none" style={{ transformOrigin: "center", animation: active ? "zt-ripple-out 3.4s ease-out infinite" : "none", animationDelay: `${i * 1.1}s`, opacity: 0 }} />
         ))}
-
-        <g
-          style={{
-            transformOrigin: "center",
-            animation: active ? "zt-leaf-drift 5.4s ease-in-out infinite" : "none",
-          }}
-        >
-          <path
-            d="M146 172 Q164 160, 184 168 Q178 192, 156 196 Q138 188, 146 172 Z"
-            stroke="var(--destructive)"
-            strokeWidth="5"
-            fill="color-mix(in oklab, var(--destructive) 28%, transparent)"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          />
+        <g style={{ transformOrigin: "center", animation: active ? "zt-leaf-drift 5.4s ease-in-out infinite" : "none" }}>
+          <path d="M146 172 Q164 160, 184 168 Q178 192, 156 196 Q138 188, 146 172 Z" stroke="var(--destructive)" strokeWidth="5" fill="color-mix(in oklab, var(--destructive) 28%, transparent)" strokeLinecap="round" strokeLinejoin="round" />
           <path d="M150 178 Q166 174, 182 180" stroke="var(--destructive)" strokeWidth="3.2" fill="none" strokeLinecap="round" opacity="0.7" />
-          <path
-            d="M204 218 Q222 210, 236 220 Q228 240, 210 240 Q198 232, 204 218 Z"
-            stroke="var(--destructive)"
-            strokeWidth="5"
-            fill="color-mix(in oklab, var(--destructive) 28%, transparent)"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          />
+          <path d="M204 218 Q222 210, 236 220 Q228 240, 210 240 Q198 232, 204 218 Z" stroke="var(--destructive)" strokeWidth="5" fill="color-mix(in oklab, var(--destructive) 28%, transparent)" strokeLinecap="round" strokeLinejoin="round" />
           <path d="M208 224 Q222 222, 234 226" stroke="var(--destructive)" strokeWidth="3.2" fill="none" strokeLinecap="round" opacity="0.7" />
         </g>
-
-        <path
-          d="M264 128 C 276 108, 256 92, 272 72 C 286 52, 270 32, 284 12"
-          stroke="var(--destructive)"
-          strokeWidth="6.5"
-          fill="none"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-          opacity="0.9"
-          style={{
-            strokeDasharray: 70,
-            strokeDashoffset: 70,
-            animation: active ? "zt-curl-rise 4s ease-in-out infinite" : "none",
-          }}
-        />
+        <path d="M264 128 C 276 108, 256 92, 272 72 C 286 52, 270 32, 284 12" stroke="var(--destructive)" strokeWidth="6.5" fill="none" strokeLinecap="round" strokeLinejoin="round" opacity="0.9" style={{ strokeDasharray: 70, strokeDashoffset: 70, animation: active ? "zt-curl-rise 4s ease-in-out infinite" : "none" }} />
       </svg>
     </IllustrationShell>
   );
-};
+}

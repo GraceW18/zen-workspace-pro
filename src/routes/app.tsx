@@ -1,7 +1,6 @@
 import { useState, useEffect } from "react";
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { useServerFn } from "@tanstack/react-start";
-import { ArrowLeft, Chrome, Command } from "lucide-react";
+import { ArrowLeft } from "lucide-react";
 import { PAGES, type PageId } from "@/components/pages";
 import { PanelFor } from "@/components/PanelFor";
 import { TimerPanel } from "@/components/panels/TimerPanel";
@@ -11,9 +10,7 @@ import { StatsPanel } from "@/components/panels/StatsPanel";
 import { useFocus } from "@/lib/focus-store";
 import { cn } from "@/lib/utils";
 import { ZhuotonLogo } from "@/components/ZhuotonLogo";
-import { CommandPalette } from "@/components/CommandPalette";
 import { SignInScreen } from "@/components/SignInScreen";
-import { getCurrentUser } from "@/server/auth.functions";
 
 export const Route = createFileRoute("/app")({
   head: () => ({
@@ -38,49 +35,12 @@ export const Route = createFileRoute("/app")({
 });
 
 function WebApp() {
-  // Real session check: on mount, ask the server (via the signed
-  // session cookie) whether we're actually signed in. This replaces
-  // a naive `useState("pending")` that never resolved past "pending"
-  // unless a client-side callback fired it — which meant a user who
-  // just completed Google OAuth and got redirected back here saw
-  // the sign-in screen again, even though their session cookie was
-  // already valid, because nothing ever checked it.
-  //
-  // "checking" (transient, session lookup in flight) is kept
-  // separate from "pending" (session lookup finished — no session —
-  // show the sign-in screen) so a signed-in user doesn't flash the
-  // sign-in screen for a frame while the check is still in flight.
-  const [authed, setAuthed] = useState<"checking" | "pending" | "guest" | "signed-in">(
-    "checking",
-  );
-  const [checkFailed, setCheckFailed] = useState(false);
-  const [dismissedGuestNotice, setDismissedGuestNotice] = useState(false);
-  const [page, setPage] = useState<PageId>("today");
-  const { state } = useFocus();
-  const current = PAGES.find((p) => p.id === page)!;
+  // Auth state comes from FocusProvider — no local getCurrentUser call needed
+  const { authMode, continueAsGuest, state } = useFocus();
 
-  const fetchCurrentUser = useServerFn(getCurrentUser);
-  useEffect(() => {
-    let cancelled = false;
-    fetchCurrentUser()
-      .then((result) => {
-        if (cancelled) return;
-        setAuthed(result.mode === "signed-in" ? "signed-in" : "pending");
-      })
-      .catch(() => {
-        // Network/server error checking session — don't silently
-        // assume "not signed in" (a flaky connection shouldn't look
-        // like a lost account). Land on the sign-in screen with a
-        // visible notice instead, since that's still a safe default
-        // and lets the person retry.
-        if (cancelled) return;
-        setCheckFailed(true);
-        setAuthed("pending");
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [fetchCurrentUser]);
+  const [page, setPage] = useState<PageId>("today");
+  const [dismissedGuestNotice, setDismissedGuestNotice] = useState(false);
+  const current = PAGES.find((p) => p.id === page)!;
 
   const [bridgeAlive, setBridgeAlive] = useState(false);
   useEffect(() => {
@@ -88,15 +48,12 @@ function WebApp() {
       if (e.data?.source === "zhuoton-extension") setBridgeAlive(true);
     };
     window.addEventListener("message", handler);
-    // Ask the bridge for state — if it responds, it's alive
     window.postMessage({ source: "zhuoton-webapp", type: "REQUEST_STATE" }, "*");
     return () => window.removeEventListener("message", handler);
   }, []);
 
-  if (authed === "checking") {
-    // Deliberately minimal — this should resolve in well under a
-    // second on a normal connection; a full skeleton/spinner is
-    // more chrome than this brief a state deserves.
+  // Checking: FocusProvider is resolving the session
+  if (authMode === "checking") {
     return (
       <div className="flex min-h-screen items-center justify-center text-sm text-muted-foreground">
         Loading…
@@ -104,16 +61,19 @@ function WebApp() {
     );
   }
 
-  if (authed === "pending") {
+  // Anonymous: not signed in, user hasn't chosen guest yet → show sign-in screen
+  if (authMode === "anonymous") {
     return (
       <SignInScreen
-        onGuest={() => setAuthed("guest")}
-        onSignedIn={() => setAuthed("signed-in")}
-        checkFailed={checkFailed}
+        onGuest={continueAsGuest}
+        onSignedIn={() => {
+          // authMode is updated in FocusProvider — no local state needed
+        }}
       />
     );
   }
 
+  // Guest or signed-in: show the full workspace
   return (
     <div className="relative min-h-screen">
       {state.background && (
@@ -134,7 +94,7 @@ function WebApp() {
       <div className="mx-auto flex min-h-screen max-w-[1500px]">
         <aside className="sticky top-0 hidden h-screen w-[228px] shrink-0 flex-col border-r border-border/70 bg-sidebar/70 px-3 py-5 backdrop-blur md:flex">
           <Link to="/" className="mb-6 flex items-center gap-2 px-2">
-              <ZhuotonLogo size={28} />
+            <ZhuotonLogo size={28} />
             <span className="font-brand text-lg font-semibold">Zhuoton</span>
           </Link>
           <nav className="flex flex-1 flex-col gap-0.5">
@@ -157,11 +117,19 @@ function WebApp() {
         </aside>
 
         <main className="min-w-0 flex-1 px-5 py-6 md:px-8">
-          {authed === "guest" && !dismissedGuestNotice && (
+          {/* Guest notice */}
+          {authMode === "guest" && !dismissedGuestNotice && (
             <div className="mb-5 flex items-start gap-3 rounded-xl border border-destructive/40 bg-destructive/10 px-4 py-3 text-sm text-destructive">
               <span className="flex-1">
-                Guest session — your activity history won't be saved once you close this tab.
-                Tasks, notes, background and timer settings are saved as usual.
+                Guest session — activity history (heatmap, streaks) resets each session.
+                Tasks, notes, and settings are saved as usual.{" "}
+                <button
+                  onClick={() => setPage("settings")}
+                  className="underline underline-offset-2 hover:opacity-80"
+                >
+                  Sign in
+                </button>{" "}
+                to keep your history.
               </span>
               <button
                 onClick={() => setDismissedGuestNotice(true)}
@@ -171,17 +139,14 @@ function WebApp() {
               </button>
             </div>
           )}
+
           <div className="mb-6 flex flex-wrap items-end justify-between gap-3">
             <div>
               <h1 className="text-3xl">{current.label}</h1>
               <p className="text-sm text-muted-foreground">{current.blurb}</p>
             </div>
             <div className="flex items-center gap-2">
-              {/* FEATURE #2 — extension status pill. Helps debug whether
-                  the bridge to chrome.storage.local is alive on this
-                  origin. Green = live, amber = not loaded, red = not
-                  allowed. */}
-            <div
+              <div
                 className={cn(
                   "inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[10px] uppercase tracking-wider",
                   bridgeAlive
@@ -189,11 +154,16 @@ function WebApp() {
                     : "border-destructive/40 bg-destructive/10 text-destructive",
                 )}
                 title={
-                  bridgeAlive ? "Extension bridge connected" : "Extension bridge not detected — is the extension loaded?"
+                  bridgeAlive
+                    ? "Extension bridge connected"
+                    : "Extension bridge not detected"
                 }
               >
                 <span
-                  className={cn("h-1.5 w-1.5 rounded-full", bridgeAlive ? "bg-primary" : "bg-destructive")}
+                  className={cn(
+                    "h-1.5 w-1.5 rounded-full",
+                    bridgeAlive ? "bg-primary" : "bg-destructive",
+                  )}
                 />
                 {bridgeAlive ? "Extension live" : "No extension bridge"}
               </div>
@@ -206,6 +176,7 @@ function WebApp() {
             </div>
           </div>
 
+          {/* Mobile nav pills */}
           <div className="mb-6 flex gap-1.5 overflow-x-auto scroll-slim pb-1 md:hidden">
             {PAGES.map((p) => (
               <button

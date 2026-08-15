@@ -5,6 +5,7 @@ import {
   LayoutGrid,
   ListTodo,
   Plug,
+  Settings,
   ShieldBan,
   SquarePen,
   Timer,
@@ -20,7 +21,8 @@ export type PageId =
   | "notes"
   | "stats"
   | "ambience"
-  | "integrations";
+  | "integrations"
+  | "settings";
 
 export const PAGES: { id: PageId; label: string; icon: LucideIcon; blurb: string }[] = [
   { id: "today", label: "Today", icon: LayoutGrid, blurb: "Your whole day on one surface" },
@@ -32,6 +34,7 @@ export const PAGES: { id: PageId; label: string; icon: LucideIcon; blurb: string
   { id: "stats", label: "Activity", icon: TrendingUp, blurb: "Heatmap and weekly rhythm" },
   { id: "ambience", label: "Ambience", icon: ImageIcon, blurb: "Background and timing" },
   { id: "integrations", label: "Connect", icon: Plug, blurb: "Google Calendar, Obsidian, Notion" },
+  { id: "settings", label: "Settings", icon: Settings, blurb: "Account and preferences" },
 ];
 
 export const EXTENSION_PAGES = PAGES.filter((p) => p.id !== "today");

@@ -7,6 +7,7 @@ import { NotesPanel } from "./panels/NotesPanel";
 import { StatsPanel } from "./panels/StatsPanel";
 import { AmbiencePanel } from "./panels/AmbiencePanel";
 import { IntegrationsPanel } from "./panels/IntegrationsPanel";
+import { SettingsPanel } from "./panels/SettingsPanel";
 
 export function PanelFor({ page, dense = false }: { page: PageId; dense?: boolean }) {
   switch (page) {
@@ -26,6 +27,8 @@ export function PanelFor({ page, dense = false }: { page: PageId; dense?: boolea
       return <AmbiencePanel />;
     case "integrations":
       return <IntegrationsPanel />;
+    case "settings":
+      return <SettingsPanel />;
     default:
       return null;
   }

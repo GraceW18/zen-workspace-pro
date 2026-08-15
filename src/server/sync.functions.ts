@@ -298,7 +298,7 @@ export const deleteMyAccount = createServerFn({ method: 'POST' })
     ])
 
     // Clear the cookie.
-    const { revokeSession } = await import('./session')
+    const { revokeSession } = await import('./session.server')
     await revokeSession()
     return { ok: true }
   })
