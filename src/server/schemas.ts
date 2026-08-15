@@ -43,7 +43,7 @@ export const emailSchema = z
 
 // -----------------------------------------------------------------------------
 // Password. The schema enforces the SHAPE only (length and
-// non-empty); strength rules live in password.ts:validatePasswordStrength
+// non-empty); strength rules live in password.server.ts:validatePasswordStrength
 // and run inside the handler so we can return a stable error
 // message to the client.
 // -----------------------------------------------------------------------------

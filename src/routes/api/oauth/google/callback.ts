@@ -17,7 +17,7 @@
 
 import { createFileRoute } from '@tanstack/react-router'
 import { handleGoogleOAuthCallback, googleCallbackInputSchema } from '~/server/oauth.functions'
-import { getRequest, setResponseStatus, setResponseHeader } from '@tanstack/react-start/server'
+import { getRequest } from '@tanstack/react-start/server'
 
 export const Route = createFileRoute('/api/oauth/google/callback')({
   server: {
@@ -30,33 +30,70 @@ export const Route = createFileRoute('/api/oauth/google/callback')({
           state: url.searchParams.get('state') ?? '',
         }
         // Server-side validation. We don't throw a 500 if the
-        // shape is bad — we 302 to a clean error page that
+        // shape is bad — we return a clean error page that
         // tells the user "the OAuth flow didn't complete"
         // without leaking detail.
         const parsed = googleCallbackInputSchema.safeParse(params)
         if (!parsed.success) {
-          setResponseStatus(400)
-          setResponseHeader('Content-Type', 'text/html; charset=utf-8')
-          return oauthErrorPage(
-            'The Google sign-in link is invalid or expired. Please try again.',
+          return htmlResponse(
+            400,
+            oauthErrorPage(
+              'The Google sign-in link is invalid or expired. Please try again.',
+            ),
           )
         }
-        const result = await handleGoogleOAuthCallback(parsed.data)
+        // Wrapped so any unexpected throw (DB error, missing env,
+        // etc.) is logged with full detail BEFORE the framework's
+        // own error-swallowing turns it into a generic
+        // "Internal Server Error" that hides the real cause from
+        // `wrangler tail`. Remove this extra logging once the
+        // underlying issue is diagnosed and fixed, if desired.
+        let result
+        try {
+          result = await handleGoogleOAuthCallback(parsed.data)
+        } catch (e) {
+          console.error(
+            '[oauth/google/callback] unhandled error:',
+            e instanceof Error ? (e.stack ?? e.message) : String(e),
+          )
+          return htmlResponse(
+            500,
+            oauthErrorPage(
+              'Something went wrong finishing sign-in. Please try again.',
+            ),
+          )
+        }
         if (result.ok) {
           // 302 back to the SPA. The session cookie was set
           // by the auth functions handler that ran inside
           // handleGoogleOAuthCallback.
-          setResponseStatus(302)
-          setResponseHeader('Location', result.redirectTo)
-          return ''
+          return new Response(null, {
+            status: 302,
+            headers: { Location: result.redirectTo },
+          })
         }
-        setResponseStatus(result.status)
-        setResponseHeader('Content-Type', 'text/html; charset=utf-8')
-        return oauthErrorPage(result.message)
+        return htmlResponse(result.status, oauthErrorPage(result.message))
       },
     },
   },
 })
+
+/**
+ * Build an actual Response object. The framework's route-handler
+ * contract (see @tanstack/start-server-core createStartHandler.js
+ * `isSpecialResponse`) only recognises a genuine `instanceof
+ * Response` (or a redirect helper) as a valid handler result —
+ * calling setResponseStatus()/setResponseHeader() as side effects
+ * and returning a bare string is NOT enough in this version and
+ * silently produces a generic "Internal Server Error" with no
+ * useful log, even though every branch here "succeeded."
+ */
+function htmlResponse(status: number, body: string): Response {
+  return new Response(body, {
+    status,
+    headers: { 'Content-Type': 'text/html; charset=utf-8' },
+  })
+}
 
 /**
  * Minimal HTML error page. We don't render the SPA shell here

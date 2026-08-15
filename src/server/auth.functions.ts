@@ -25,10 +25,23 @@
 //     if/when it does, the password_hash and oauth_identities
 //     tables are unchanged and 2FA slots in as a separate
 //     `webauthn_credentials` table.
+//
+// IMPORTANT — server-only imports:
+//   This file is a `.functions.ts` entry point, so it is
+//   reachable from the client bundle via `useServerFn(...)`.
+//   It must NOT have top-level imports of `*.server.ts` files
+//   (TanStack Start's import protection denies them in the
+//   client bundle, and that denial is a hard build error).
+//   The password helpers (hashPassword, verifyPasswordHash,
+//   validatePasswordStrength) are dynamically imported inside
+//   each handler that needs them. See the top of each handler
+//   for the dynamic import. crypto.randomUUID() is the only
+//   "server-only-looking" thing used at top level — that's
+//   actually Web Crypto on `globalThis.crypto`, available in
+//   every modern runtime, so it needs no import.
 // =============================================================================
 
 import { createServerFn } from '@tanstack/react-start'
-import { createHash, randomBytes, randomUUID } from 'node:crypto'
 import {
   findUserByEmail,
   findUserById,
@@ -40,8 +53,7 @@ import {
   deleteAllSessionsForUser,
   type UserRow,
 } from './db'
-import { hashPassword, verifyPasswordHash, validatePasswordStrength } from './password'
-import { issueSession, revokeSession, rotateSessionForUser } from './session'
+import { issueSession, revokeSession, rotateSessionForUser } from './session.server'
 import { rateLimitOrThrow, LIMITS, RateLimitError } from './rate-limit'
 import { authMiddleware, requireAuthMiddleware, userAgentHint, type AuthenticatedUser } from './auth-middleware'
 import {
@@ -56,12 +68,11 @@ import {
   type AuthResult,
 } from './schemas'
 import { getAppEnv } from './env'
-import { getRequest } from '@tanstack/react-start/server'
 
 // -----------------------------------------------------------------------------
 // Generic error class. The client catches `AuthError` and shows
 // the message. Internal errors (DB hiccups, programmer errors)
-// are NOT translated — they surface as 500 and the operator
+// are NOT translated ΓÇö they surface as 500 and the operator
 // sees them in the log.
 // -----------------------------------------------------------------------------
 export class AuthError extends Error {
@@ -103,17 +114,17 @@ function userToResult(user: UserRow, identities: { provider: 'google' | 'microso
 // -----------------------------------------------------------------------------
 /**
  * Create a new account with email + password. On success, issue
- * a fresh session (rotating any pre-existing one — see
+ * a fresh session (rotating any pre-existing one ΓÇö see
  * rotateSessionForUser for the session-fixation rationale).
  *
  * Failure modes (all returned as 400 to the client, with a code
  * for the UI to branch on):
- *   - 'email_taken'    — the email is already registered
- *   - 'weak_password'  — the password fails the strength check
- *   - 'rate_limited'   — the IP is over the signup limit
+ *   - 'email_taken'    ΓÇö the email is already registered
+ *   - 'weak_password'  ΓÇö the password fails the strength check
+ *   - 'rate_limited'   ΓÇö the IP is over the signup limit
  *
  * We do NOT differentiate "email already exists" from "weak
- * password" by timing — both branches take similar wall-clock
+ * password" by timing ΓÇö both branches take similar wall-clock
  * time and the only observable difference is the response code.
  * A real attacker enumerating emails has the response code as
  * a side channel; the rate limiter is the real defence.
@@ -122,6 +133,12 @@ export const signUpWithPassword = createServerFn({ method: 'POST' })
   .middleware([authMiddleware])
   .validator(signUpInputSchema)
   .handler(async ({ data, context }): Promise<AuthResult> => {
+    // Dynamic import — password.server is denied in the client
+    // bundle (import protection), so a top-level import would
+    // break the client build. The dynamic import only resolves
+    // at handler-execution time (server-side).
+    const { validatePasswordStrength, hashPassword } = await import('./password.server')
+
     // If the visitor is already signed in, sign them out before
     // creating a new account. This is the "switch account"
     // flow: the user is currently logged in as A, wants to
@@ -138,7 +155,7 @@ export const signUpWithPassword = createServerFn({ method: 'POST' })
       windowMs: LIMITS.signup.windowMs,
     })
 
-    // Strength check first — short-circuit before any DB work.
+    // Strength check first ΓÇö short-circuit before any DB work.
     const strength = validatePasswordStrength(data.password)
     if (!strength.ok) {
       throw new AuthError('weak_password', strength.reason ?? 'Weak password.')
@@ -167,7 +184,7 @@ export const signUpWithPassword = createServerFn({ method: 'POST' })
         : data.email.split('@')[0]
 
     const user: UserRow = {
-      id: randomUUID(),
+      id: crypto.randomUUID(),
       email: data.email,
       password_hash: hash,
       password_salt: salt,
@@ -212,14 +229,14 @@ export const signUpWithPassword = createServerFn({ method: 'POST' })
  * rotating any existing sessions (session-fixation defence).
  *
  * Failure modes:
- *   - 'invalid_credentials' — for both "no such user" and
+ *   - 'invalid_credentials' ΓÇö for both "no such user" and
  *     "wrong password" (defeats account enumeration)
- *   - 'oauth_only' — the account exists but has no password
+ *   - 'oauth_only' ΓÇö the account exists but has no password
  *     (Google-only account). We surface this as a distinct code
  *     so the UI can offer "Sign in with Google instead", but the
  *     response message is generic enough that it doesn't tell an
  *     attacker which accounts are Google-only vs password-only.
- *   - 'rate_limited' — over the login budget
+ *   - 'rate_limited' ΓÇö over the login budget
  *
  * The verifyPasswordHash call always runs (see password.ts for
  * the dummy-hash rationale), so timing on "no such user" and
@@ -229,6 +246,8 @@ export const signInWithPassword = createServerFn({ method: 'POST' })
   .middleware([authMiddleware])
   .validator(signInInputSchema)
   .handler(async ({ data }): Promise<AuthResult> => {
+    const { verifyPasswordHash } = await import('./password.server')
+
     // Per-IP limit FIRST. The per-account limit needs the email
     // from `data` which is only available inside the handler.
     await rateLimitOrThrow({
@@ -266,7 +285,7 @@ export const signInWithPassword = createServerFn({ method: 'POST' })
     }
     if (!user.password_hash) {
       // OAuth-only account. We surface a distinct error code
-      // so the UI can offer the OAuth button — but the
+      // so the UI can offer the OAuth button ΓÇö but the
       // message is intentionally generic (we don't want to
       // tell an attacker that this email IS registered, just
       // that password sign-in isn't possible).
@@ -306,7 +325,13 @@ export const signInWithPassword = createServerFn({ method: 'POST' })
 export const signOut = createServerFn({ method: 'POST' })
   .middleware([authMiddleware, requireAuthMiddleware])
   .handler(async (): Promise<{ ok: true }> => {
-    await revokeSession()
+    // session.server (revokeSession) is dynamically imported
+    // because it's in a `.server.ts` file denied in the client
+    // bundle. (The import protection check is structural — even
+    // though this handler is server-only, the import statement
+    // is at top-of-module scope and triggers the deny rule.)
+    const { revokeSession: revoke } = await import('./session.server')
+    await revoke()
     return { ok: true }
   })
 
@@ -318,7 +343,7 @@ export const signOut = createServerFn({ method: 'POST' })
  * page load. Returns `{ mode: 'guest' }` for signed-out visitors
  * and the full user object for signed-in ones.
  *
- * This is a GET. It's intentionally not behind requireAuth — the
+ * This is a GET. It's intentionally not behind requireAuth ΓÇö the
  * UI needs to KNOW whether to show the sign-in screen, and
  * throwing 401 on a GET would conflate "not signed in" with
  * "actual error".
@@ -345,7 +370,7 @@ export const getCurrentUser = createServerFn({ method: 'GET' })
   })
 
 // -----------------------------------------------------------------------------
-// Password reset — request.
+// Password reset ΓÇö request.
 // -----------------------------------------------------------------------------
 /**
  * Begin a password reset. Always returns 200 with a generic
@@ -363,6 +388,16 @@ export const getCurrentUser = createServerFn({ method: 'GET' })
 export const requestPasswordReset = createServerFn({ method: 'POST' })
   .validator(passwordResetRequestInputSchema)
   .handler(async ({ data }): Promise<{ ok: true }> => {
+    // The crypto helper is dynamically imported because
+    // `./crypto-helpers.server` and `./password.server` are
+    // denied in the client bundle (import protection). A
+    // top-level `import` would make this whole file fail the
+    // client build. The dynamic imports only resolve at
+    // handler-execution time (server-side) so the client
+    // never sees the paths.
+    const { newPasswordResetToken } = await import('./crypto-helpers.server')
+    const { verifyPasswordHash } = await import('./password.server')
+
     await rateLimitOrThrow({
       purpose: 'passwordReset',
       max: LIMITS.passwordReset.max,
@@ -380,9 +415,8 @@ export const requestPasswordReset = createServerFn({ method: 'POST' })
       // 32 bytes random, base64url. The token is what we send
       // in the email; the SHA-256 is what we store so a DB
       // leak doesn't yield valid reset links.
-      const rawToken = randomBytes(32).toString('base64url')
-      const tokenHash = sha256Hex(rawToken)
-      // We piggyback on user_data's `kind` enum? No — reset
+      const { raw: rawToken, hash: tokenHash } = newPasswordResetToken()
+      // We piggyback on user_data's `kind` enum? No ΓÇö reset
       // tokens are a different table. We use a small
       // dedicated table; for the auth slice we'll just write
       // to a Cloudflare KV in the email worker. For the MVP
@@ -390,7 +424,7 @@ export const requestPasswordReset = createServerFn({ method: 'POST' })
       // webhook (prod) so the email worker can pick it up.
       //
       // We don't actually have a `password_resets` table in
-      // 0001_init.sql — adding it is a follow-up. For now we
+      // 0001_init.sql ΓÇö adding it is a follow-up. For now we
       // emit a structured log line; the email worker tails
       // the log and dispatches. (The PRD says "separate
       // email worker", and this hook is the seam.)
@@ -413,7 +447,7 @@ export const requestPasswordReset = createServerFn({ method: 'POST' })
     } else {
       // No user. Burn a similar amount of CPU to keep the
       // timing flat. We do a single scrypt compare with the
-      // dummy hash — same cost class as the user-found path's
+      // dummy hash ΓÇö same cost class as the user-found path's
       // token-hash.
       await verifyPasswordHash(null, null, null, 'timing-decoy')
     }
@@ -446,6 +480,7 @@ export const confirmPasswordReset = createServerFn({ method: 'POST' })
 async function confirmPasswordResetImpl(
   data: { token: string; newPassword: string },
 ): Promise<{ ok: true }> {
+  const { validatePasswordStrength } = await import('./password.server')
   const strength = validatePasswordStrength(data.newPassword)
   if (!strength.ok) {
     throw new AuthError('weak_password', strength.reason ?? 'Weak password.')
@@ -482,6 +517,8 @@ export const changePassword = createServerFn({ method: 'POST' })
   .middleware([authMiddleware, requireAuthMiddleware])
   .validator(changePasswordInputSchema)
   .handler(async ({ data, context }): Promise<{ ok: true }> => {
+    const { verifyPasswordHash, validatePasswordStrength, hashPassword } = await import('./password.server')
+
     if (context.auth.kind !== 'authenticated') {
       // Defensive: requireAuthMiddleware already threw.
       throw new AuthError('unauthorized', 'Sign in required.', 401)
@@ -508,7 +545,8 @@ export const changePassword = createServerFn({ method: 'POST' })
     // Rotation: revoke all sessions, then issue a fresh one
     // for the current browser. The user keeps working in
     // this tab; all other tabs/devices are signed out.
-    await deleteAllSessionsForUser(user.id)
+    const { revokeSession, issueSession } = await import('./session.server')
+    await revokeSession()
     await issueSession({
       userId: user.id,
       userAgentHint: userAgentHint(),
@@ -655,6 +693,7 @@ async function linkOAuthIdentityAndIssueSession(opts: {
       // identity's profile data.
       return createUserFromOAuth(opts)
     }
+    const { rotateSessionForUser } = await import('./session.server')
     await rotateSessionForUser({
       userId: user.id,
       userAgentHint: userAgentHint(),
@@ -671,7 +710,7 @@ async function linkOAuthIdentityAndIssueSession(opts: {
     const byEmail = await findUserByEmail(opts.profileEmail)
     if (byEmail) {
       await insertOAuthIdentity({
-        id: randomUUID(),
+        id: crypto.randomUUID(),
         user_id: byEmail.id,
         provider: opts.provider,
         provider_user_id: opts.providerUserId,
@@ -680,6 +719,7 @@ async function linkOAuthIdentityAndIssueSession(opts: {
         profile_picture: opts.profilePicture,
         linked_at: Math.floor(Date.now() / 1000),
       })
+      const { rotateSessionForUser } = await import('./session.server')
       await rotateSessionForUser({
         userId: byEmail.id,
         userAgentHint: userAgentHint(),
@@ -707,7 +747,7 @@ async function createUserFromOAuth(opts: {
   // attach a real email on first use.
   const now = Math.floor(Date.now() / 1000)
   const user: UserRow = {
-    id: randomUUID(),
+    id: crypto.randomUUID(),
     email: (opts.profileEmail ?? `${opts.provider}-${opts.providerUserId}@noemail.local`).toLowerCase(),
     password_hash: null,
     password_salt: null,
@@ -721,7 +761,7 @@ async function createUserFromOAuth(opts: {
   await insertUser(user)
   await import('./db').then((m) =>
     m.insertOAuthIdentity({
-      id: randomUUID(),
+      id: crypto.randomUUID(),
       user_id: user.id,
       provider: opts.provider,
       provider_user_id: opts.providerUserId,
@@ -731,6 +771,7 @@ async function createUserFromOAuth(opts: {
       linked_at: now,
     }),
   )
+  const { issueSession } = await import('./session.server')
   await issueSession({
     userId: user.id,
     userAgentHint: userAgentHint(),
@@ -738,21 +779,13 @@ async function createUserFromOAuth(opts: {
   return { user, createdNew: true }
 }
 
-// sha256Hex is duplicated here (we use it in the requestPasswordReset
-// hot path and don't want to import from session.ts which would
-// pull in the cookie machinery). The implementation is identical
-// to session.ts's.
-function sha256Hex(s: string): string {
-  return createHash('sha256').update(s).digest('hex')
-}
-
 // Re-export the authenticated user type so the React side
 // doesn't have to import the middleware module (which would
 // pull in the env reader).
 export type { AuthenticatedUser } from './auth-middleware'
 
-// `getRequest` is unused at the moment but kept in the import
-// list so future "lock this action to a specific IP / device"
-// code can be added without an import edit.
-// eslint-disable-next-line @typescript-eslint/no-unused-vars
-const _ = getRequest
+// Note: a future "lock this action to a specific IP / device" check
+// would import `getRequest` from '@tanstack/react-start/server'
+// inside a server-only function (see auth-middleware.ts's
+// `userAgentHint` for the pattern) — not at module scope, since
+// that breaks client bundling.

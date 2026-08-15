@@ -41,10 +41,21 @@
 //   - common (multi-tenant) tenant id is "common"
 //   - JWKS at https://login.microsoftonline.com/{tenant}/discovery/v2.0/keys
 //   - the `sub` claim format is opaque per-tenant
+//
+// IMPORTANT — server-only imports:
+//   This file is a `.functions.ts` entry point, so it is
+//   reachable from the client bundle via `useServerFn(...)`.
+//   It must NOT have top-level imports of `*.server.ts` files
+//   (TanStack Start's import protection denies them in the
+//   client bundle, and that denial is a hard build error).
+//   The crypto helpers (randomUrlSafe, makePkce) and the
+//   session.cookie helpers (setOAuthStateCookie,
+//   consumeOAuthStateCookie) are dynamically imported inside
+//   the handlers/functions that need them. The same applies
+//   to any future file that wants to import from this module.
 // =============================================================================
 
 import { createServerFn } from '@tanstack/react-start'
-import { createHash, randomBytes } from 'node:crypto'
 // We use `jose` for JWT verification because it works on both
 // Node and Cloudflare Workers (it has no Node-specific deps
 // beyond WHATWG crypto, which Workers supports natively).
@@ -62,11 +73,6 @@ import {
 } from '@tanstack/react-start/server'
 import { redirect } from '@tanstack/react-router'
 import { getAppEnv, type AppEnv } from './env'
-import {
-  consumeOAuthStateCookie,
-  setOAuthStateCookie,
-  OAUTH_STATE_TTL_SECONDS,
-} from './session'
 import { rateLimitOrThrow, LIMITS, RateLimitError } from './rate-limit'
 import { authMiddleware, requireAuthMiddleware, userAgentHint } from './auth-middleware'
 import {
@@ -117,27 +123,6 @@ function googleAuthUrl(env: AppEnv, state: string, challenge: string): string {
 }
 
 // -----------------------------------------------------------------------------
-// PKCE helpers.
-// -----------------------------------------------------------------------------
-function b64url(buf: Buffer): string {
-  return buf
-    .toString('base64')
-    .replace(/=/g, '')
-    .replace(/\+/g, '-')
-    .replace(/\//g, '_')
-}
-
-function makePkce(): { verifier: string; challenge: string } {
-  // 32 bytes random, base64url — 256 bits of entropy. Per
-  // RFC 7636, the verifier is `[A-Z] / [a-z] / [0-9] / "-"
-  // / "." / "_" / "~"`, with length 43..128. Our base64url
-  // alphabet is a subset of that.
-  const verifier = b64url(randomBytes(32))
-  const challenge = b64url(createHash('sha256').update(verifier).digest())
-  return { verifier, challenge }
-}
-
-// -----------------------------------------------------------------------------
 // startGoogleOAuth — the "Sign in with Google" button calls this
 // via a server function. The handler 302s to Google, with the
 // state+verifier parked in the short-lived __Host-oauth cookie.
@@ -153,7 +138,13 @@ export const startGoogleOAuth = createServerFn({ method: 'GET' })
         503,
       )
     }
-    const state = b64url(randomBytes(32))
+    // Dynamic imports — the modules are in `.server.ts` files
+    // (denied in the client bundle by import protection), so a
+    // top-level import would break the client build. The dynamic
+    // import only resolves at handler-execution time (server-side).
+    const { randomUrlSafe, makePkce } = await import('./crypto-helpers.server')
+    const { setOAuthStateCookie } = await import('./session.server')
+    const state = randomUrlSafe(32)
     const { verifier, challenge } = makePkce()
     setOAuthStateCookie(state, verifier)
     // The request URL itself is discarded; we 302 to Google.
@@ -290,6 +281,11 @@ export async function handleGoogleOAuthCallback(input: GoogleCallbackInput): Pro
     throw e
   }
 
+  // Dynamic import — consumeOAuthStateCookie lives in
+  // session.server.ts which is denied in the client bundle.
+  // See the top-of-file "server-only imports" comment.
+  const { consumeOAuthStateCookie } = await import('./session.server')
+
   // Verify state against the signed cookie. consumeOAuthStateCookie
   // is one-shot (it clears the cookie via Set-Cookie Max-Age=0
   // on the outgoing response); a retry with the same state
@@ -358,13 +354,17 @@ export async function handleGoogleOAuthCallback(input: GoogleCallbackInput): Pro
     profilePicture: claims.picture ?? null,
   })
 
-  // The page the user lands on after callback reads
-  // `?signed-in=google` from the URL and shows a one-time
-  // "Welcome, X" toast. (We use a query param rather than a
-  // sessionStorage flag so a hard refresh preserves the
-  // signal — useful if the redirect races the React tree's
-  // mount.)
-  const dest = new URL('/account', env.APP_ORIGIN)
+  // The page the user lands on after callback. `/app` is the
+  // real signed-in workspace route (see src/routes/app.tsx) —
+  // there is no separate `/account` page in this app.
+  //
+  // NOTE: `?signed-in=google` is read by nothing yet client-side
+  // (app.tsx/extension.tsx don't check the URL for it) — the
+  // "Welcome, X" toast described in the original comment here is
+  // aspirational, not wired up. Harmless to leave the param for
+  // now; wire up a read of it in app.tsx if/when that toast is
+  // built.
+  const dest = new URL('/app', env.APP_ORIGIN)
   dest.searchParams.set('signed-in', 'google')
   return { ok: true, redirectTo: dest.toString() }
 }
@@ -460,15 +460,14 @@ export const unlinkOAuthIdentity = createServerFn({ method: 'POST' })
   })
 
 // -----------------------------------------------------------------------------
-// Misc. exports that the route file + React side need.
-// -----------------------------------------------------------------------------
+// Misc. notes.
 //
-// `getCurrentUser`'s identity list is consumed by the
-// "Connected accounts" panel. The unlink button calls
-// unlinkOAuthIdentity above.
-
-// Re-exports for clarity.
-export { OAUTH_STATE_TTL_SECONDS }
+//   The re-export of `OAUTH_STATE_TTL_SECONDS` from session.server
+//   that used to live here was removed when we switched to a
+//   dynamic import of `consumeOAuthStateCookie` / `setOAuthStateCookie`
+//   — see the top-of-file "server-only imports" comment for why.
+//   If any consumer needs the TTL constant, they should import
+//   it directly from `./session.server` (server-only context only).
 
 // The `findOAuthIdentitiesForUser` import is used in
 // unlinkOAuthIdentity; the `userAgentHint` import is reserved

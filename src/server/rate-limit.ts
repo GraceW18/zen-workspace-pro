@@ -25,8 +25,8 @@
 // them before doing any DB work.
 // =============================================================================
 
-import { createMiddleware } from '@tanstack/react-start'
-import { getRequest, getRequestHeader } from '@tanstack/react-start/server'
+import { createMiddleware, createServerOnlyFn } from '@tanstack/react-start'
+import { getRequest } from '@tanstack/react-start/server'
 import { getAppEnv } from './env'
 
 // -----------------------------------------------------------------------------
@@ -146,7 +146,7 @@ export function setRateLimitBackend(b: RateLimitBackend): void {
 // after a few failed logins during a smoke test.
 // -----------------------------------------------------------------------------
 
-function clientIp(): string {
+const clientIp = createServerOnlyFn((): string => {
   // Cloudflare Workers: cf-connecting-ip is the canonical real-IP
   // header. On the request object it's accessed via
   // request.headers (Workers uses a Web Headers polyfill).
@@ -165,7 +165,7 @@ function clientIp(): string {
   const cf = (req as unknown as { cf?: { clientIp?: string } }).cf
   if (cf?.clientIp) return cf.clientIp
   return 'dev'
-}
+})
 
 /**
  * Apply a rate limit for the given purpose. `key` is the per-route
@@ -273,9 +273,7 @@ export function rateLimitMiddleware(purpose: keyof typeof LIMITS) {
   })
 }
 
-// `getRequestHeader` is unused at the moment but is imported to
-// keep parity with the canonical pattern from the auth skill —
-// re-importing when we add header-based keying (e.g. a `?signup=invite`
-// bypass) is then a one-line change.
-// eslint-disable-next-line @typescript-eslint/no-unused-vars
-const _ = getRequestHeader
+// Note: header-based keying (e.g. a `?signup=invite` bypass) would
+// use `getRequestHeader` from '@tanstack/react-start/server' inside
+// a server-only function (see `clientIp` above for the pattern) —
+// not imported at module scope, since that breaks client bundling.

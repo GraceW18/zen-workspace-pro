@@ -18,11 +18,7 @@ import {
   handleMicrosoftOAuthCallback,
   googleCallbackInputSchema,
 } from '~/server/oauth.functions'
-import {
-  getRequest,
-  setResponseStatus,
-  setResponseHeader,
-} from '@tanstack/react-start/server'
+import { getRequest } from '@tanstack/react-start/server'
 
 export const Route = createFileRoute('/api/oauth/microsoft/callback')({
   server: {
@@ -36,23 +32,29 @@ export const Route = createFileRoute('/api/oauth/microsoft/callback')({
         }
         const parsed = googleCallbackInputSchema.safeParse(params)
         if (!parsed.success) {
-          setResponseStatus(400)
-          setResponseHeader('Content-Type', 'text/html; charset=utf-8')
-          return notEnabledPage()
+          return htmlResponse(400, notEnabledPage())
         }
         const result = await handleMicrosoftOAuthCallback(parsed.data)
         if (result.ok) {
-          setResponseStatus(302)
-          setResponseHeader('Location', result.redirectTo)
-          return null
+          return new Response(null, {
+            status: 302,
+            headers: { Location: result.redirectTo },
+          })
         }
-        setResponseStatus(result.status)
-        setResponseHeader('Content-Type', 'text/html; charset=utf-8')
-        return notEnabledPage()
+        return htmlResponse(result.status, notEnabledPage())
       },
     },
   },
 })
+
+// See the Google callback route for why this must be a real
+// Response object, not a bare string + setResponseStatus side effects.
+function htmlResponse(status: number, body: string): Response {
+  return new Response(body, {
+    status,
+    headers: { 'Content-Type': 'text/html; charset=utf-8' },
+  })
+}
 
 function notEnabledPage(): string {
   return `<!doctype html>

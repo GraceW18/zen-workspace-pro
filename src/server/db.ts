@@ -289,7 +289,7 @@ export async function touchSession(id: string): Promise<void> {
   // We only update last_seen_at; expiry is a server-side concern and
   // bumping it on every request would amount to a "remember me"
   // sliding window the user did not consent to. A short fixed
-  // lifetime (30 days, see session.ts) is the simpler contract.
+  // lifetime (30 days, see session.server.ts) is the simpler contract.
   await execute(
     env,
     `UPDATE sessions SET last_seen_at = ?2 WHERE id = ?1`,

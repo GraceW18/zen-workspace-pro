@@ -32,32 +32,32 @@
 #   Pages → zhuoton → Settings → Bindings → Add → Rate limiting →
 #   name it AUTH_RATELIMIT → paste the namespace_id back here.
 # =============================================================================
-
+ 
 name = "zhuoton"
 compatibility_date = "2024-11-01"
 compatibility_flags = ["nodejs_compat"]
 main = "dist/server/server.js"
 assets = { directory = "dist/client" }
-
+ 
 # -----------------------------------------------------------------------------
 # Non-secret vars. These are visible in the dashboard and in
 # `wrangler tail`; don't put anything sensitive here.
 # -----------------------------------------------------------------------------
 [vars]
-APP_ORIGIN = "https://zhuoton.app"
+APP_ORIGIN = "https://zhuoton.wge1600.workers.dev"
 COOKIE_SECURE = "true"
-
-# Google OAuth ΓÇö identity-only flow.
+ 
+# Google OAuth — identity-only flow.
 # Set the secrets with:
 #   wrangler secret put GOOGLE_OAUTH_CLIENT_ID
 #   wrangler secret put GOOGLE_OAUTH_CLIENT_SECRET
-GOOGLE_OAUTH_REDIRECT_URI = "https://zhuoton.app/api/oauth/google/callback"
-
+GOOGLE_OAUTH_REDIRECT_URI = "https://zhuoton.wge1600.workers.dev/api/oauth/google/callback"
+ 
 # Microsoft Entra ID (formerly Azure AD) ΓÇö NOT WIRED YET.
 # The button is visible but the wiring lands in a follow-up.
 # MS_ENTRA_TENANT_ID = "common"
 # MS_ENTRA_REDIRECT_URI = "https://zhuoton.app/api/oauth/microsoft/callback"
-
+ 
 # -----------------------------------------------------------------------------
 # D1 database binding.
 # -----------------------------------------------------------------------------
