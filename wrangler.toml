@@ -1,0 +1,68 @@
+# =============================================================================
+# Cloudflare Workers configuration (TanStack Start deployment).
+# -----------------------------------------------------------------------------
+# Notes on each block:
+#   - `name`: the worker name; doubles as the *.workers.dev URL
+#     unless overridden by a custom domain in the dashboard.
+#   - `compatibility_date`: pinned to a Workers runtime snapshot
+#     so a runtime upgrade doesn't ship a surprise regression.
+#   - `compatibility_flags`: opt into the Node.js compatibility
+#     shim so packages that import `node:crypto` etc. (e.g.
+#     router-core, jose) work at runtime. Without this flag the
+#     worker would throw on the first request that touches crypto.
+#   - `main`: points at the framework's compiled server output.
+#     The TanStack Start Vite SSR build writes to dist/server/,
+#     and dist/client/ holds the static bundle.
+#   - `assets`: TanStack Start also produces a static bundle
+#     (client JS, CSS, etc.) that ships from Cloudflare's edge
+#     cache. The directory is the build's public output.
+#
+# Secrets (SESSION_SECRET, *_OAUTH_CLIENT_SECRET) are NOT set
+# here; use `wrangler secret put <NAME>` to add them per
+# environment. They appear in the dashboard as encrypted
+# "secret" variables and are never echoed in `wrangler tail`.
+#
+# Rate limiting:
+#   The Cloudflare `ratelimit` unsafe binding was removed because
+#   wrangler 4.123.0 has no CLI subcommand to create the namespace
+#   (it can only be created from the Cloudflare dashboard). The
+#   in-memory `__DevRateLimit` shim in src/server/rate-limit.ts
+#   still rate-limits correctly (per-isolate, not edge-distributed).
+#   To enable real edge rate-limiting later: dashboard → Workers &
+#   Pages → zhuoton → Settings → Bindings → Add → Rate limiting →
+#   name it AUTH_RATELIMIT → paste the namespace_id back here.
+# =============================================================================
+
+name = "zhuoton"
+compatibility_date = "2024-11-01"
+compatibility_flags = ["nodejs_compat"]
+main = "dist/server/server.js"
+assets = { directory = "dist/client" }
+
+# -----------------------------------------------------------------------------
+# Non-secret vars. These are visible in the dashboard and in
+# `wrangler tail`; don't put anything sensitive here.
+# -----------------------------------------------------------------------------
+[vars]
+APP_ORIGIN = "https://zhuoton.app"
+COOKIE_SECURE = "true"
+
+# Google OAuth ΓÇö identity-only flow.
+# Set the secrets with:
+#   wrangler secret put GOOGLE_OAUTH_CLIENT_ID
+#   wrangler secret put GOOGLE_OAUTH_CLIENT_SECRET
+GOOGLE_OAUTH_REDIRECT_URI = "https://zhuoton.app/api/oauth/google/callback"
+
+# Microsoft Entra ID (formerly Azure AD) ΓÇö NOT WIRED YET.
+# The button is visible but the wiring lands in a follow-up.
+# MS_ENTRA_TENANT_ID = "common"
+# MS_ENTRA_REDIRECT_URI = "https://zhuoton.app/api/oauth/microsoft/callback"
+
+# -----------------------------------------------------------------------------
+# D1 database binding.
+# -----------------------------------------------------------------------------
+[[d1_databases]]
+binding = "DB"
+database_name = "zhuoton"
+database_id = "dfcf56f7-6f90-470c-8bc4-974f89ea20d3"
+migrations_dir = "drizzle"
