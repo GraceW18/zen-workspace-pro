@@ -227,6 +227,7 @@ export function FocusProvider({ children }: { children: ReactNode }) {
   const [remaining, setRemaining] = useState<number>(TIMER_DEFAULTS.focusMinutes * 60);
   const [activeTaskId, setActiveTaskId] = useState<string | null>(null);
   const sessionStartRef = useRef<number | null>(null);
+  const authChannelRef = useRef<BroadcastChannel | null>(null);
 
   // ── Auth state ─────────────────────────────────────────────────────────────
   const [authMode, setAuthMode] = useState<AuthMode>("checking");
@@ -264,6 +265,33 @@ export function FocusProvider({ children }: { children: ReactNode }) {
       if (d1PushTimeoutRef.current) clearTimeout(d1PushTimeoutRef.current);
     };
   }, []);
+
+  // Sync auth state across all open same-origin contexts via BroadcastChannel
+  useEffect(() => {
+    if (typeof BroadcastChannel === 'undefined') return; //SSR guard
+
+    const channel = new BroadcastChannel('zhuoton-auth');
+    authChannelRef.current = channel;
+
+    channel.onmessage = (ev: MessageEvent) => {
+      const data = ev.data as { type: string; user?: AuthUser };
+      if (data.type === 'SIGNED_OUT') {
+        setAuthMode('anonymous');
+        setCurrentUser(null);
+        setAppState((s) => ({ ...s, history: {} }));
+      } else if (data.type === 'SIGNED_IN' && data.user) {
+        setAuthMode('signed-in');
+        setCurrentUser(data.user);
+      } else if (data.type === 'GUEST') {
+        setAuthMode('guest');
+        setAppState((s) => ({ ...s, history: {} }));
+      }
+    };
+    return () => {
+      channel.close();
+      authChannelRef.current = null;
+    };
+  }, []); // runs once on mount
 
   // ── Auth init: check session on mount ────────────────────────────────────
   useEffect(() => {
@@ -323,6 +351,11 @@ export function FocusProvider({ children }: { children: ReactNode }) {
             email: result.email,
             displayName: result.displayName,
           });
+          const user = { id: result.id, email: result.email, displayName: result.displayName }
+          setAuthMode('signed-in');
+          setCurrentUser(user);
+          // Notify other contexts so they skip getCurrentUser() roundtrip
+          authChannelRef.current?.postMessage({ type: 'SIGNED_IN', user });
           // Pull activity from D1 and merge with current session history
           try {
             const data = await pullFn({ kinds: ["activity"] });
@@ -364,6 +397,11 @@ export function FocusProvider({ children }: { children: ReactNode }) {
             email: result.email,
             displayName: result.displayName,
           });
+          const user = { id: result.id, email: result.email, displayName: result.displayName }
+          setAuthMode('signed-in');
+          setCurrentUser(user);
+          // Notify other contexts so they skip getCurrentUser() roundtrip
+          authChannelRef.current?.postMessage({ type: 'SIGNED_IN', user });
           // New account — no D1 history to pull
           return { success: true, email: result.email };
         }
@@ -381,7 +419,8 @@ export function FocusProvider({ children }: { children: ReactNode }) {
     setAuthMode("anonymous");
     setCurrentUser(null);
     setAppState((s) => ({ ...s, history: {} }));
-    // Revoke session on server (best-effort)
+    // Notify every other open same-origin context (webapp tab, other popups)
+    authChannelRef.current?.postMessage({ type: 'SIGNED_OUT' });
     try {
       await signOutFn();
     } catch {
@@ -390,9 +429,10 @@ export function FocusProvider({ children }: { children: ReactNode }) {
   }, [signOutFn]);
 
   const continueAsGuest = useCallback(() => {
-    setAuthMode("guest");
+    setAuthMode('guest');
     // Clear history so the guest session starts fresh
     setAppState((s) => ({ ...s, history: {} }));
+    authChannelRef.current?.postMessage({ type: 'GUEST' });
   }, []);
 
   // ── App state hydration ──────────────────────────────────────────────────
