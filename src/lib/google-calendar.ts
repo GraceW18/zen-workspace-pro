@@ -125,6 +125,37 @@ async function callBridge<T extends { ok: boolean; error?: string }>(
   });
 }
 
+/**
+ * Fire-and-forget notification to the background that the page's
+ * active identity has changed. The background's chrome.storage.local
+ * cache is keyed by user; without this ping the next GET_STATE /
+ * STATE_CHANGED broadcast would return the PREVIOUS user's blob.
+ *
+ * No response is awaited — this is best-effort, and the page never
+ * blocks on the extension. If the bridge isn't reachable (no
+ * extension installed, or the user is in the standalone webapp
+ * without the content script), we just silently no-op.
+ */
+export function notifyExtensionAuthChanged(payload: {
+  mode: "checking" | "anonymous" | "guest" | "signed-in";
+  userId: string | null;
+}): void {
+  if (typeof window === "undefined") return;
+  if (typeof globalThis.chrome === "undefined" || !globalThis.chrome.runtime?.id) {
+    // Page is not inside an extension context at all — nothing to notify.
+    return;
+  }
+  try {
+    window.postMessage(
+      { source: "zhuoton-webapp", type: "AUTH_CHANGED", ...payload },
+      window.location.origin,
+    );
+  } catch {
+    // postMessage on a detached window can throw — never let it
+    // bubble up into the auth action.
+  }
+}
+
 /** Interactive connect — shows Google's consent screen if the user hasn't
  *  already granted access, or returns silently if a cached token is still
  *  valid. This is the ONLY function that should be called from a user

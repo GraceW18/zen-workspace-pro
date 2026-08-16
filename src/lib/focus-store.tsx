@@ -23,10 +23,14 @@ import {
   readAppState,
   writeAppState,
   writeAppStateWithoutHistory,
+  clearAppState,
   subscribeToAppState,
   hydrateAppState,
   logStorageDiagnostic,
+  type AppStateIdentity,
+  _readAppStateWithMigration,
 } from "./app-store";
+import { notifyExtensionAuthChanged } from "./google-calendar";
 import type { BlockedSite } from "./shared-types";
 
 // Server functions — .functions.ts files are callable from the client
@@ -56,6 +60,47 @@ export type SignInResult = {
   error?: string;
   email?: string;
 };
+
+// ── Storage-identity helpers (placed here so the AuthMode/AuthUser
+//    type declarations above are visible) ───────────────────────────────────
+
+/** Map the React-side auth state to the storage-layer identity. */
+function identityFor(
+  authMode: AuthMode,
+  currentUser: AuthUser | null,
+): AppStateIdentity {
+  if (authMode === "signed-in" && currentUser) {
+    return { kind: "user", userId: currentUser.id };
+  }
+  if (authMode === "guest") {
+    return { kind: "guest" };
+  }
+  return { kind: "anon" };
+}
+
+/** Same as identityFor but accepts the server-side AuthResult shape. */
+function identityForResult(result: { mode: string; id?: string }): AppStateIdentity {
+  if (result.mode === "signed-in" && result.id) {
+    return { kind: "user", userId: result.id };
+  }
+  return { kind: "anon" };
+}
+
+/** Ping the extension background so its chrome.storage.local cache
+ *  re-keys by user. Fire-and-forget — see notifyExtensionAuthChanged. */
+function pingExtension(
+  authMode: AuthMode,
+  currentUser: AuthUser | null,
+): void {
+  try {
+    notifyExtensionAuthChanged({
+      mode: authMode,
+      userId: currentUser?.id ?? null,
+    });
+  } catch {
+    // Bridge not loaded / no extension / window detached. Ignore.
+  }
+}
 
 // ── App domain types ──────────────────────────────────────────────────────────
 
@@ -266,25 +311,45 @@ export function FocusProvider({ children }: { children: ReactNode }) {
     };
   }, []);
 
-  // Sync auth state across all open same-origin contexts via BroadcastChannel
+  // Sync auth state across all open same-origin contexts via BroadcastChannel.
+  // When another tab signs in / out / continues-as-guest, this tab must:
+  //   1. swap its in-memory appState to the new identity's slot, and
+  //   2. re-subscribe to changes on the new slot.
+  //
+  // Skipping either step is the original leak: a tab still showing the
+  // previous user's notes would persist them back to the previous user's
+  // slot on the next render, OR a tab that just signed out would keep
+  // hydrating from the previous user's slot via onChanged events.
   useEffect(() => {
     if (typeof BroadcastChannel === 'undefined') return; //SSR guard
 
     const channel = new BroadcastChannel('zhuoton-auth');
     authChannelRef.current = channel;
 
-    channel.onmessage = (ev: MessageEvent) => {
-      const data = ev.data as { type: string; user?: AuthUser };
+    channel.onmessage = async (ev: MessageEvent) => {
+      const data = ev.data as
+        | { type: 'SIGNED_OUT' }
+        | { type: 'SIGNED_IN'; user: AuthUser }
+        | { type: 'GUEST' }
+        | { type: 'AUTH_CHANGED'; mode: AuthMode; user: AuthUser | null };
+
+      // Reset in-memory state to defaults before re-reading — the new
+      // identity may have nothing stored, and we never want to leak the
+      // previous identity's notes/tasks into the new identity's view.
+      setAppState((s) => ({ ...s, ...initialAppState }));
+
       if (data.type === 'SIGNED_OUT') {
         setAuthMode('anonymous');
         setCurrentUser(null);
-        setAppState((s) => ({ ...s, history: {} }));
       } else if (data.type === 'SIGNED_IN' && data.user) {
         setAuthMode('signed-in');
         setCurrentUser(data.user);
       } else if (data.type === 'GUEST') {
         setAuthMode('guest');
-        setAppState((s) => ({ ...s, history: {} }));
+        setCurrentUser(null);
+      } else if (data.type === 'AUTH_CHANGED') {
+        setAuthMode(data.mode);
+        setCurrentUser(data.user);
       }
     };
     return () => {
@@ -299,13 +364,29 @@ export function FocusProvider({ children }: { children: ReactNode }) {
     getUserFn()
       .then(async (result) => {
         if (cancelled) return;
+        const identity = identityForResult(result);
         if (result.mode === "signed-in") {
           setAuthMode("signed-in");
-          setCurrentUser({
+          const user = {
             id: result.id,
             email: result.email,
             displayName: result.displayName,
-          });
+          };
+          setCurrentUser(user);
+          pingExtension("signed-in", user);
+          // Hydrate from the user-keyed slot (with the legacy
+          // single-blob migration if this is the first run after the
+          // upgrade). We do NOT pre-seed from initialAppState — the
+          // user's data should be exactly what they left.
+          const stored = await _readAppStateWithMigration(identity);
+          if (!cancelled && stored) {
+            const merged = hydrateAppState(stored);
+            setAppState((s) => ({
+              ...s,
+              ...merged,
+              settings: { ...s.settings, ...merged.settings },
+            }));
+          }
           // Merge D1 activity history with local
           try {
             const data = await pullFn({ kinds: ["activity"] });
@@ -322,16 +403,22 @@ export function FocusProvider({ children }: { children: ReactNode }) {
             // Network error — use local history as-is
           }
         } else {
-          // Not signed in — guest mode, clear history for the new session
+          // Not signed in. Stay anonymous and DON'T pre-hydrate any
+          // state — the SignInScreen will be shown. We must not read
+          // from the legacy `appState` blob here, because it would be
+          // the previous signed-in user's data and we'd be back to the
+          // original leak.
           setAuthMode("anonymous");
-          setAppState((s) => ({ ...s, history: {} }));
+          setCurrentUser(null);
+          pingExtension("anonymous", null);
         }
       })
       .catch(() => {
         if (cancelled) return;
         // Session check failed (network error etc) — treat as anonymous
         setAuthMode("anonymous");
-        setAppState((s) => ({ ...s, history: {} }));
+        setCurrentUser(null);
+        pingExtension("anonymous", null);
       });
     return () => {
       cancelled = true;
@@ -345,17 +432,45 @@ export function FocusProvider({ children }: { children: ReactNode }) {
       try {
         const result = await signInFn({ email, password });
         if (result.mode === "signed-in") {
-          setAuthMode("signed-in");
-          setCurrentUser({
+          // Reset in-memory state to defaults BEFORE we read from the
+          // new identity's slot — otherwise any unsaved state from the
+          // anonymous / guest session is folded into the signed-in
+          // user's storage on the first write.
+          setAppState({ ...initialAppState });
+
+          const user = {
             id: result.id,
             email: result.email,
             displayName: result.displayName,
-          });
-          const user = { id: result.id, email: result.email, displayName: result.displayName }
-          setAuthMode('signed-in');
+          };
+          setAuthMode("signed-in");
           setCurrentUser(user);
+          pingExtension("signed-in", user);
+
+          // Hydrate this user's slot (with legacy migration). If they
+          // have nothing stored yet, we start fresh — the D1 merge
+          // below still pulls activity history.
+          const identity: AppStateIdentity = { kind: "user", userId: user.id };
+          const stored = await _readAppStateWithMigration(identity);
+          if (stored) {
+            const merged = hydrateAppState(stored);
+            setAppState((s) => ({
+              ...s,
+              ...merged,
+              settings: { ...s.settings, ...merged.settings },
+            }));
+          }
+
           // Notify other contexts so they skip getCurrentUser() roundtrip
-          authChannelRef.current?.postMessage({ type: 'SIGNED_IN', user });
+          // AND re-key their storage. The full AUTH_CHANGED shape lets
+          // the receiver avoid the roundtrip AND the guesswork about
+          // who just signed in.
+          authChannelRef.current?.postMessage({
+            type: "AUTH_CHANGED",
+            mode: "signed-in",
+            user,
+          });
+
           // Pull activity from D1 and merge with current session history
           try {
             const data = await pullFn({ kinds: ["activity"] });
@@ -391,17 +506,22 @@ export function FocusProvider({ children }: { children: ReactNode }) {
       try {
         const result = await signUpFn({ email, password, displayName });
         if (result.mode === "signed-in") {
-          setAuthMode("signed-in");
-          setCurrentUser({
+          // Fresh user — start from defaults, no migration needed.
+          setAppState({ ...initialAppState });
+
+          const user = {
             id: result.id,
             email: result.email,
             displayName: result.displayName,
-          });
-          const user = { id: result.id, email: result.email, displayName: result.displayName }
-          setAuthMode('signed-in');
+          };
+          setAuthMode("signed-in");
           setCurrentUser(user);
-          // Notify other contexts so they skip getCurrentUser() roundtrip
-          authChannelRef.current?.postMessage({ type: 'SIGNED_IN', user });
+          pingExtension("signed-in", user);
+          authChannelRef.current?.postMessage({
+            type: "AUTH_CHANGED",
+            mode: "signed-in",
+            user,
+          });
           // New account — no D1 history to pull
           return { success: true, email: result.email };
         }
@@ -415,17 +535,46 @@ export function FocusProvider({ children }: { children: ReactNode }) {
   );
 
   const doSignOut = useCallback(async () => {
-    // Update UI immediately (optimistic)
+    // Remember who we're signing out so we can clear THEIR slot, not
+    // whoever happens to be the active identity by the time the async
+    // work below resolves. After this point the active identity is
+    // `anon` and we MUST NOT write to the signed-in user's slot.
+    const previousUser = currentUser;
+    const previousIdentity: AppStateIdentity = previousUser
+      ? { kind: "user", userId: previousUser.id }
+      : { kind: "anon" };
+
+    // Update UI immediately (optimistic). The in-memory state is wiped
+    // to defaults so the SignInScreen can't briefly show the previous
+    // user's data while we wait for the server roundtrip.
     setAuthMode("anonymous");
     setCurrentUser(null);
-    setAppState((s) => ({ ...s, history: {} }));
-    // Notify every other open same-origin context (webapp tab, other popups)
-    authChannelRef.current?.postMessage({ type: 'SIGNED_OUT' });
+    setAppState({ ...initialAppState });
+    pingExtension("anonymous", null);
+
+    // Notify every other open same-origin context (webapp tab, other
+    // popups) so they re-key their storage BEFORE any further reads.
+    authChannelRef.current?.postMessage({
+      type: "AUTH_CHANGED",
+      mode: "anonymous",
+      user: null,
+    });
+
     try {
       await signOutFn();
     } catch {
       // Ignore — local state is already cleared
     }
+
+    // Best-effort: wipe the previous user's chrome.storage slot so
+    // there's no chance of a stale read on the next device-shared
+    // sign-in. We deliberately keep the localStorage fallback slot
+    // (per-origin, per-user) so a re-sign-in on the same browser still
+    // finds their cached data.
+    if (previousUser) {
+      void clearAppState(previousIdentity).catch(() => {});
+    }
+
     // Clear Chrome's cached Google identity token (extension context
     // only — this is a no-op/soft-fail everywhere else, including the
     // plain webapp tab). This does NOT revoke the Google grant server-
@@ -443,56 +592,116 @@ export function FocusProvider({ children }: { children: ReactNode }) {
     } catch {
       // Best-effort — never let this block or fail sign-out.
     }
-  }, [signOutFn]);
+  }, [signOutFn, currentUser]);
 
-  const continueAsGuest = useCallback(() => {
-    setAuthMode('guest');
-    // Clear history so the guest session starts fresh
-    setAppState((s) => ({ ...s, history: {} }));
-    authChannelRef.current?.postMessage({ type: 'GUEST' });
+  const continueAsGuest = useCallback(async () => {
+    // Reset in-memory state to defaults — the previous user (or anon
+    // viewer) had their own data in there and we must not surface it
+    // in the guest session.
+    setAppState({ ...initialAppState });
+    setAuthMode("guest");
+    setCurrentUser(null);
+    pingExtension("guest", null);
+    authChannelRef.current?.postMessage({
+      type: "AUTH_CHANGED",
+      mode: "guest",
+      user: null,
+    });
+    // Pre-touch the guest slot with an empty state so a subsequent
+    // sign-in from this same device doesn't accidentally inherit a
+    // partial guest blob on re-keying.
+    try {
+      await writeAppState({ kind: "guest" }, {});
+    } catch {
+      /* ignore */
+    }
   }, []);
 
   // ── App state hydration ──────────────────────────────────────────────────
+  //
+  // Hydration runs ONCE per identity transition. The auth init effect
+  // handles the FIRST transition (anonymous → either signed-in or stays
+  // anon). This effect re-hydrates whenever authMode/currentUser
+  // change AFTER that — i.e. sign-in, sign-up, sign-out, continue-as-
+  // guest, and BroadcastChannel-driven auth changes from other tabs.
+  //
+  // Critically, the storage slot it reads from is the NEW identity's
+  // slot, not the previous one's. This is what stops the leak.
   useEffect(() => {
+    if (authMode === "checking") return; // wait for auth to resolve
     let cancelled = false;
     (async () => {
       logStorageDiagnostic();
-      const stored = await readAppState();
+      const identity = identityFor(authMode, currentUser);
+      if (identity.kind === "anon") {
+        // Anonymous has no slot. Reset in-memory state to defaults
+        // and mark hydrated so the SignInScreen renders cleanly.
+        if (!cancelled) {
+          setAppState({ ...initialAppState });
+          setAppHydrated(true);
+        }
+        return;
+      }
+      const stored = await readAppState(identity);
       if (cancelled) return;
+      // Always reset to defaults first, then merge in stored. Without
+      // this reset, a previous identity's notes would survive the
+      // identity transition in memory until the user re-edits.
       if (stored) {
         const merged = hydrateAppState(stored);
         setAppState((s) => ({
-          ...s,
+          ...initialAppState,
           ...merged,
-          settings: { ...s.settings, ...merged.settings },
+          settings: { ...initialAppState.settings, ...merged.settings },
         }));
+      } else {
+        setAppState({ ...initialAppState });
       }
-      setAppHydrated(true);
+      if (!cancelled) setAppHydrated(true);
     })();
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [authMode, currentUser?.id]);
 
-  // ── Persistence effect: gate history writes on auth mode ─────────────────
+  // ── Persistence effect: write to the current identity's slot ────────────
   useEffect(() => {
     if (!appHydrated) return;
-    if (authMode === "checking") return; // Don't write until we know the auth mode
+    if (authMode === "checking") return;
+    const identity = identityFor(authMode, currentUser);
 
     if (authMode === "signed-in") {
-      void writeAppState(appState);
+      void writeAppState(identity, appState);
       schedulePushHistory(appState.history);
-    } else {
-      // guest or anonymous — persist everything EXCEPT history
-      // so tasks/notes/settings survive close/reopen but
-      // activity data resets each session
-      void writeAppStateWithoutHistory(appState);
+    } else if (authMode === "guest") {
+      // Guest — persist everything EXCEPT history so tasks/notes/
+      // settings survive close/reopen, but activity data resets each
+      // session.
+      void writeAppStateWithoutHistory(identity, appState);
     }
-  }, [appState, appHydrated, authMode, schedulePushHistory]);
+    // anonymous: no slot, no writes — handled by writeAppState's no-op.
+  }, [appState, appHydrated, authMode, currentUser, schedulePushHistory]);
 
   // ── Cross-surface subscription (extension ↔ webapp) ──────────────────────
+  //
+  // Subscribe to the CURRENT identity's slot, and re-subscribe whenever
+  // the identity changes. We ignore onChanged events for any other
+  // slot — those are another identity's data and must not bleed into
+  // ours. The onChanged listener in app-store.ts already filters by
+  // key, so this is double-belt-and-braces.
   useEffect(() => {
-    const unsub = subscribeToAppState((next) => {
+    if (authMode === "checking") return;
+    const identity = identityFor(authMode, currentUser);
+    if (identity.kind === "anon") {
+      // Nothing to watch.
+      return;
+    }
+    const unsub = subscribeToAppState(identity, (next) => {
+      if (!next) {
+        // Slot was cleared by the owner (e.g. sign-out). Reset memory.
+        setAppState({ ...initialAppState });
+        return;
+      }
       setAppState((s) => {
         const merged = hydrateAppState(next);
         return {
@@ -503,7 +712,7 @@ export function FocusProvider({ children }: { children: ReactNode }) {
       });
     });
     return unsub;
-  }, []);
+  }, [authMode, currentUser?.id]);
 
   // ── Timer state ────────────────────────────────────────────────────────────
   useEffect(() => {

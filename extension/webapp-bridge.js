@@ -1,16 +1,16 @@
 // Runs as a content script on the webapp's origin (zhuoton.app). It does
-// three things:
+// four things:
 //   1. Forwards chrome.tabs.sendMessage broadcasts from the background
 //      worker into the page as a window 'message' event.
 //   2. Forwards page-side 'REQUEST_STATE' requests back to the background.
-//   3. (NEW) Forwards OAuth requests (chrome.identity.getAuthToken /
+//   3. Forwards OAuth requests (chrome.identity.getAuthToken /
 //      removeCachedAuthToken / clearAllCachedAuthTokens) from the page to
-//      the background, and relays the response back. This is what lets
-//      the React panel's "Connect Google Calendar" button (and the
-//      sign-out cache-clear call) actually work — chrome.identity is not
-//      available in the page's main world or in the content script itself,
-//      only in the extension's background / popup / options pages. The
-//      background is the only place in the extension that can call it.
+//      the background, and relays the response back.
+//   4. (NEW) Forwards the page's AUTH_CHANGED message to the background
+//      so the background's storage layer can re-key by user id. Without
+//      this, the background's chrome.storage.local cache would keep
+//      showing the previous user's notes/tasks to whichever tab the
+//      extension's popup happens to point at next.
 //
 // Why we need a content script at all (for #1):
 //   chrome.storage.onChanged does not reliably fire in externally_connectable
@@ -33,9 +33,6 @@
   //     matches our content_scripts.matches anyway) — the embedded
   //     webapp's window.postMessage calls are local to that iframe's
   //     window, so they can't leak into the embedder's window.
-  // The original "double-delivery" concern was a misread: each frame's
-  // window.postMessage targets its own window, so there's no cross-frame
-  // duplication.
 
   // background -> page
   chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
@@ -53,12 +50,18 @@
   // behalf. Each one is forwarded to chrome.runtime.sendMessage and the
   // response is mirrored back to the page as <TYPE>_RESPONSE with the
   // original requestId so the page can correlate.
+  //
+  // AUTH_CHANGED is the new one: the page tells the background "the
+  // active identity is now {mode, userId}" so the background can swap
+  // to the right chrome.storage.local slot. We forward it like any
+  // other relayed-to-bg message.
   const RELAYED_TO_BG = new Set([
     "REQUEST_STATE",
     "CONNECT_GOOGLE",
     "GET_SILENT_TOKEN",
     "DISCONNECT_GOOGLE",
     "CLEAR_IDENTITY_CACHE",
+    "AUTH_CHANGED",
   ]);
 
   // page -> background

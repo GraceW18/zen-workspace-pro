@@ -63,9 +63,6 @@ function ExtensionRoute() {
           className="flex items-start gap-2 border-b border-destructive/30 bg-destructive/10
                      px-3 py-2 text-[11px] leading-snug text-destructive"
         >
-          <span className="flex-1">
-            Guest session — activity history resets each close. Tasks and settings are saved.
-          </span>
           <button
             aria-label="Dismiss"
             onClick={() => setGuestNoticeDismissed(true)}

@@ -12,6 +12,7 @@ importScripts("config.js");
 const {
   SHIELD_DEFAULTS,
   TIMER_FIELDS,
+  APP_STATE_KEY_FOR, // per-identity appState key (mirror of app-store.ts)
 } = globalThis.ZHUOTON_SHARED;
 
 // Defaults the extension seeds for the FULL timerState (timer-only
@@ -27,12 +28,90 @@ const DEFAULTS = {
   ...SHIELD_DEFAULTS,
 };
 
+// ── Active identity tracking ───────────────────────────────────────────────
+//
+// The background is stateless across service-worker restarts, so the
+// "who is currently signed in" answer has to be reconstructed each
+// time. The webapp's FocusProvider pings us via the content-script
+// bridge with `{ type: "AUTH_CHANGED", mode, userId }` whenever the
+// page's identity changes, and we keep the last value in module
+// memory. We persist the LAST KNOWN active identity to chrome.storage
+// too (under a dedicated key), so a service-worker restart before the
+// next AUTH_CHANGED ping doesn't accidentally surface the previous
+// user's data.
+//
+// Default at startup is the guest identity — no signed-in user, no
+// stored data. The webapp will re-assert the real identity as soon as
+// its React tree mounts and getCurrentUser resolves.
+const ACTIVE_AUTH_KEY = "activeAuth";
+const GUEST_IDENTITY = Object.freeze({ mode: "guest", userId: null });
+let activeIdentity = GUEST_IDENTITY;
+chrome.storage.local.get(ACTIVE_AUTH_KEY, (got) => {
+  if (got && got[ACTIVE_AUTH_KEY]) {
+    activeIdentity = got[ACTIVE_AUTH_KEY];
+  }
+});
+
+function setActiveIdentity(next) {
+  activeIdentity = next;
+  try {
+    chrome.storage.local.set({ [ACTIVE_AUTH_KEY]: next });
+  } catch {
+    // Best-effort persistence. Memory is the source of truth.
+  }
+}
+
+// Compute the namespaced appState key for the current identity.
+// Mirrors appStateKeyFor() in src/lib/app-store.ts. If the shared
+// module didn't ship a helper, fall back to the inline implementation
+// — keeps the extension build independent of a one-line bug in the
+// shared module.
+function currentAppStateKey() {
+  if (typeof APP_STATE_KEY_FOR === "function") {
+    return APP_STATE_KEY_FOR(activeIdentity);
+  }
+  if (activeIdentity.mode === "signed-in" && activeIdentity.userId) {
+    return `appState:user:${activeIdentity.userId}`;
+  }
+  if (activeIdentity.mode === "guest") {
+    return "appState:guest";
+  }
+  return "appState:anon";
+}
+
+// ── State read/write (per-identity) ─────────────────────────────────────────
+//
+// Timer fields stay in their own key (chrome.storage.local["timerState"]).
+// Everything else goes to the current identity's appState slot. The
+// TIMER_FIELDS list (from the shared module) is the membership test.
+//
+// The legacy unscoped `appState` key is still READ on first install so
+// we can migrate it into the new per-identity slot (see the migration
+// shim below). After migration it is deleted. This preserves the
+// single-blob user data that existed before the per-identity fix.
 async function getState() {
-  const got = await chrome.storage.local.get(["timerState", "appState"]);
+  const appKey = currentAppStateKey();
+  const got = await chrome.storage.local.get(["timerState", appKey]);
+  // If the per-identity slot is empty but the legacy blob exists, do
+  // a one-shot migration. This runs only on the first read for a given
+  // identity; once we copy + delete the legacy key, subsequent reads
+  // hit the new slot.
+  let appStatePortion = got[appKey] ?? {};
+  if (
+    Object.keys(appStatePortion).length === 0 &&
+    activeIdentity.mode !== "anonymous"
+  ) {
+    const legacy = await chrome.storage.local.get("appState");
+    if (legacy && legacy.appState) {
+      appStatePortion = legacy.appState;
+      await chrome.storage.local.set({ [appKey]: appStatePortion });
+      await chrome.storage.local.remove("appState");
+    }
+  }
   return {
     ...DEFAULTS,
     ...(got.timerState ?? {}),
-    ...(got.appState ?? {}),
+    ...appStatePortion,
   };
 }
 
@@ -40,16 +119,24 @@ async function setState(patch) {
   const current = await getState();
   const next = { ...current, ...patch };
   // Timer-specific fields go to timerState (shared with web app);
-  // everything else goes to appState. The membership test is the
-  // SHARED module's TIMER_FIELDS list — adding a new timer field to
-  // the shared module is now enough; no edit to background.js.
+  // everything else goes to the current identity's appState slot. The
+  // membership test is the SHARED module's TIMER_FIELDS list — adding
+  // a new timer field to the shared module is now enough; no edit to
+  // background.js.
   const timerState = {};
   const appState = {};
   for (const [k, v] of Object.entries(next)) {
     if (TIMER_FIELDS.includes(k)) timerState[k] = v;
     else appState[k] = v;
   }
-  await chrome.storage.local.set({ timerState, appState });
+  const appKey = currentAppStateKey();
+  if (activeIdentity.mode === "anonymous") {
+    // Anonymous: do not write to storage. Without this guard, a stale
+    // background after a sign-out could persist the previous user's
+    // edits back into a shared blob.
+  } else {
+    await chrome.storage.local.set({ timerState, [appKey]: appState });
+  }
   await syncShield(next);
   await broadcastState(next);
   return next;
@@ -69,6 +156,8 @@ async function broadcastState(state) {
     const origin =
       (typeof APP_ORIGIN !== "undefined" && APP_ORIGIN) ||
       "https://zhuoton.app";
+    // Stamp the broadcast with the active identity so the receiving
+    // page can drop it if it has since re-keyed to a different user.
     const targets = await chrome.tabs.query({
       url: [
         `${origin}/*`,
@@ -85,6 +174,10 @@ async function broadcastState(state) {
           state,
           source: "zhuoton-extension",
           extId,
+          // The page can use this to drop stale updates after an
+          // identity transition (e.g. user A signs out and user B
+          // signs in before the page re-keys).
+          identity: { ...activeIdentity },
         });
       } catch {
         // tab has no listener (different webapp surface) — ignore
@@ -235,13 +328,53 @@ function handleClearIdentityCache(sendResponse) {
   }
 }
 
+// Update the active identity from a page-side AUTH_CHANGED ping.
+// Idempotent — re-pinging the same identity is a no-op.
+async function handleAuthChanged(payload) {
+  const next = normalizeIdentity(payload);
+  const same =
+    next.mode === activeIdentity.mode &&
+    (next.userId || null) === (activeIdentity.userId || null);
+  if (!same) {
+    setActiveIdentity(next);
+  }
+  return { ok: true, identity: next };
+}
+
+function normalizeIdentity(payload) {
+  if (!payload || typeof payload !== "object") return GUEST_IDENTITY;
+  const mode = payload.mode;
+  const userId = typeof payload.userId === "string" && payload.userId.length > 0
+    ? payload.userId
+    : null;
+  if (mode === "signed-in" && userId) {
+    return { mode: "signed-in", userId };
+  }
+  if (mode === "guest") {
+    return { mode: "guest", userId: null };
+  }
+  // "checking" / "anonymous" / unknown — treat as anonymous so the
+  // background doesn't surface a signed-in user's data before the
+  // page confirms who it is.
+  return { mode: "anonymous", userId: null };
+}
+
 chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
   (async () => {
-    if (msg.type === "GET_STATE") sendResponse(await getState());
+    if (msg.type === "GET_STATE") {
+      const state = await getState();
+      sendResponse({ state, identity: { ...activeIdentity } });
+    }
     else if (msg.type === "START") sendResponse(await startTimer(msg.mode));
     else if (msg.type === "STOP") sendResponse(await stopTimer());
     else if (msg.type === "PATCH") sendResponse(await setState(msg.patch));
     else if (msg.type === "GET_EXTENSION_ID") sendResponse(chrome.runtime.id);
+    else if (msg.type === "GET_IDENTITY") {
+      sendResponse({ ok: true, identity: { ...activeIdentity } });
+    }
+    else if (msg.type === "AUTH_CHANGED") {
+      sendResponse(await handleAuthChanged(msg));
+    }
     else if (msg.type === "CONNECT_GOOGLE") {
       handleConnectGoogle(sendResponse);
       return; // async — keep channel open via the outer `return true`
@@ -282,7 +415,10 @@ chrome.runtime.onInstalled.addListener(async () => {
 // number-one integration-stability complaint; this is the fix.
 async function syncCalendarInBackground() {
   try {
-    const { appState } = await chrome.storage.local.get("appState");
+    if (activeIdentity.mode !== "signed-in") return; // guest/anonymous — no calendar to sync
+    const appKey = currentAppStateKey();
+    const got = await chrome.storage.local.get(appKey);
+    const appState = got[appKey];
     if (!appState?.integrations?.google?.connected) return;
     const google = appState.integrations.google;
     const selectedCalendars = google.selectedCalendars;
@@ -304,7 +440,7 @@ async function syncCalendarInBackground() {
     if (!token) {
       if (google.status !== "expired") {
         await chrome.storage.local.set({
-          appState: {
+          [appKey]: {
             ...appState,
             integrations: {
               ...appState.integrations,
@@ -359,7 +495,7 @@ async function syncCalendarInBackground() {
     if (results.some((r) => r.expired)) {
       if (google.status !== "expired") {
         await chrome.storage.local.set({
-          appState: {
+          [appKey]: {
             ...appState,
             integrations: {
               ...appState.integrations,
@@ -376,7 +512,7 @@ async function syncCalendarInBackground() {
       .sort((a, b) => +new Date(a.start) - +new Date(b.start));
 
     await chrome.storage.local.set({
-      appState: {
+      [appKey]: {
         ...appState,
         events,
         integrations: {

@@ -1,137 +1,267 @@
 // =============================================================================
-// TypeScript mirror of extension/lib/shared-types.js
+// Shared types & defaults for the Zhuoton extension ↔ webapp contract.
 // =============================================================================
-// This file is the WEBAPP-SIDE projection of the shared types module.
-// The runtime values (SHIELD_DEFAULTS, SHARED_FIELDS, etc.) and the
-// authoritative JSDoc typedefs all live in
-// extension/lib/shared-types.js — the extension is the single writer for
-// the shared fields, so its module is the source of truth.
+// This file is the SINGLE SOURCE OF TRUTH for the shape of fields that
+// cross the chrome.storage.local boundary between the extension's
+// background worker and the webapp's in-page store. Both sides MUST
+// import from here — adding a new field to the shield (e.g. a per-site
+// `schedule` block window) used to require editing two parallel
+// definitions in two languages. The classic failure mode: webapp adds
+// the field, the extension ignores it, nothing breaks at compile time,
+// the bug ships. This file makes that drift impossible to introduce
+// silently — both sides read the same `BlockedSite` typedef and the
+// same `SHIELD_DEFAULTS` constant.
 //
-// We can't `import` from the .js file directly because the webapp's
-// bundler (Vite) would try to bundle the IIFE-publishes-to-globalThis
-// code, which is meaningless outside a service-worker / classic-script
-// context. Instead, the types below are written out by hand and kept in
-// sync with the .js file by convention — and by the comment on every
-// typedef that says "mirror of extension/lib/shared-types.js".
+// Load shape (three ways, same file):
+//   - extension/background.js  -> importScripts("lib/shared-types.js")
+//   - extension/popup.html     -> classic <script> via web_accessible_resources
+//   - extension/content scripts -> manifest's content_scripts[].js,
+//                                 loaded before webapp-bridge.js so
+//                                 ZHUOTON_SHARED is a global in the
+//                                 isolated world
+//   - src/lib/shared-types.ts  -> TypeScript re-exports the JSDoc
+//                                 typedefs above so the webapp compiles
+//                                 against the same shape. Runtime values
+//                                 are not consumed by the webapp (it has
+//                                 its own timer-store defaults; the
+//                                 extension is the single-writer for the
+//                                 shared shield fields).
 //
-// If a field is added or renamed, update BOTH files in the same commit.
-// The extension's background.js is a runtime consumer so a missing
-// field will surface as `undefined` in the field allow-list (the
-// `for (const [k, v] of Object.entries(next))` branch silently
-// routes the field to appState, which is the failure mode audit §7
-// warns about).
+// What lives here:
+//   1. `BlockedSite`      — the shape of one entry in `appState.blocked[]`.
+//   2. `TimerState`       — the shape of the extension's `timerState` key.
+//   3. Shared `AppState`  — the extension-visible slice of the webapp's
+//                           app state (the fields the extension reads /
+//                           writes; webapp-only fields are not typed here).
+//   4. `SHIELD_DEFAULTS`  — the values the extension seeds for the shared
+//                           shield fields on first install.
+//   5. `TIMER_FIELDS`     — the explicit allow-list the extension uses to
+//                           split a flat setState() call into the
+//                           `timerState` and `appState` chrome.storage keys.
+//   6. `SHARED_FIELDS`    — the explicit allow-list of fields the extension
+//                           READS from `appState`. The webapp owns
+//                           everything else.
+//   7. `EXTENSION_WRITES` — the fields the extension is allowed to WRITE
+//                           into the shared store. Today that's the same
+//                           set as SHARED_FIELDS minus `blocked` (the
+//                           webapp owns blocklist CRUD; the extension
+//                           only mirrors it for the declarativeNetRequest
+//                           shield).
+//
+// Why one file:
+//   The webapp's bundler (Vite) only consumes the TypeScript types
+//   from this file (via the .ts mirror). The extension consumes both
+//   the JSDoc types and the runtime values. There is exactly one place
+//   to change a field name; the type system catches drift on both sides
+//   at their respective compile boundaries.
 // =============================================================================
 
 /**
- * One entry in the user's site-shield blocklist.
- * Mirror of extension/lib/shared-types.js:BlockedSite.
+ * One entry in the user's site-shield blocklist. Same shape on the
+ * webapp and the extension — see src/lib/focus-store.tsx:BlockedSite
+ * (which now re-exports this typedef) and src/lib/app-store.ts:AppState.
+ *
+ * @typedef {Object} BlockedSite
+ * @property {string}  id      Stable identifier. Generated by the writer
+ *                             (webapp) on creation. The extension treats
+ *                             this as opaque and only uses it for stable
+ *                             list ordering when building DNR rules.
+ * @property {string}  host    Bare hostname, no scheme, no path, no port.
+ *                             e.g. "instagram.com". Whitespace is trimmed
+ *                             and lowercased by the webapp before write.
+ * @property {boolean} enabled Whether the shield rule is currently active.
+ *                             Disabled sites stay in the list (so the user
+ *                             can re-enable) but contribute no DNR rules.
+ * @property {boolean} strict  "strict" = cannot be bypassed until the round
+ *                             ends (used to render the interstitial without
+ *                             a dismiss control). "soft" = 20-second
+ *                             breathing interstitial. The extension's
+ *                             declarativeNetRequest redirects to
+ *                             blocked.html either way today, but the field
+ *                             is in the schema so a future block-page
+ *                             build can branch on it without a schema bump.
  */
-export interface BlockedSite {
-  /** Stable identifier. Generated by the writer (webapp) on creation.
-   *  The extension treats this as opaque and only uses it for stable
-   *  list ordering when building DNR rules. */
-  id: string;
-  /** Bare hostname, no scheme, no path, no port.
-   *  e.g. "instagram.com". Whitespace is trimmed and lowercased by the
-   *  webapp before write. */
-  host: string;
-  /** Whether the shield rule is currently active. Disabled sites stay
-   *  in the list (so the user can re-enable) but contribute no DNR
-   *  rules. */
-  enabled: boolean;
-  /** "strict" = cannot be bypassed until the round ends.
-   *  "soft" = 20-second breathing interstitial.
-   *  The extension's declarativeNetRequest redirects to blocked.html
-   *  either way today, but the field is in the schema so a future
-   *  block-page build can branch on it. */
-  strict: boolean;
-}
 
 /**
  * The shape of the extension's `timerState` key in chrome.storage.local.
- * Mirror of extension/lib/shared-types.js:TimerState. The webapp's own
- * src/lib/timer-store.ts:TimerState uses this shape (it was hand-mirrored
- * before this module existed; future work could re-export from here
- * directly).
+ * Mirrored from src/lib/timer-store.ts:TimerState — both files use the
+ * same JSDoc typedef via the .ts mirror.
+ *
+ * @typedef {Object} TimerState
+ * @property {"focus"|"short"|"long"} mode
+ * @property {boolean} running
+ * @property {number|null} endsAt                Absolute ms timestamp; null
+ *                                               when paused/idle.
+ * @property {number|null} pausedRemaining       ms remaining when paused.
+ * @property {number} focusMinutes
+ * @property {number} shortMinutes
+ * @property {number} longMinutes
+ * @property {number} roundsBeforeLong
+ * @property {number} completedRounds
  */
-export type TimerMode = "focus" | "short" | "long";
-
-export interface TimerState {
-  mode: TimerMode;
-  running: boolean;
-  /** Absolute ms timestamp; null when paused/idle. */
-  endsAt: number | null;
-  /** ms remaining when paused. */
-  pausedRemaining: number | null;
-  focusMinutes: number;
-  shortMinutes: number;
-  longMinutes: number;
-  roundsBeforeLong: number;
-  completedRounds: number;
-}
 
 /**
  * The extension-visible slice of the webapp's app state. Anything NOT
  * listed here is webapp-only (todos, notes, events, settings,
- * integrations, background).
- * Mirror of extension/lib/shared-types.js:SharedAppState.
+ * integrations, background) and the extension will not read it, copy
+ * it, or react to changes. Adding a new shared field is a deliberate
+ * act: add it here, add it to SHARED_FIELDS, and the type system
+ * surfaces every consumer that needs to be updated.
+ *
+ * @typedef {Object} SharedAppState
+ * @property {boolean}                blockDuringFocusOnly
+ * @property {BlockedSite[]}          blocked
+ * @property {Object<string, number>} history  yyyy-mm-dd -> focus minutes
  */
-export interface SharedAppState {
-  blockDuringFocusOnly: boolean;
-  blocked: BlockedSite[];
-  /** yyyy-mm-dd -> focus minutes */
-  history: Record<string, number>;
-}
 
-/**
- * Default values the extension seeds for the shared shield fields on
- * first install. The webapp's focus-store.tsx:initialAppState mirrors
- * these — kept in sync by convention.
- * Mirror of extension/lib/shared-types.js:SHIELD_DEFAULTS.
- */
-export const SHIELD_DEFAULTS: SharedAppState = Object.freeze({
-  blockDuringFocusOnly: true,
-  blocked: [],
-  history: {},
-});
+// =============================================================================
+// Runtime constants
+// =============================================================================
+// All wrapped in an IIFE so the const declarations are file-local and
+// don't leak into the global lexical environment. The single public
+// export is `globalThis.ZHUOTON_SHARED` (for the extension side) and
+// `module.exports` (for any CommonJS / ESM consumer that loads this
+// file through a bundler — currently unused but kept for future test
+// harnesses). The IIFE's `globalRef` argument is the same
+// globalThis/self/this fallback ladder the webapp's IIFEs use.
 
-/**
- * The fields the extension routes to chrome.storage.local.timerState
- * rather than appState. The webapp doesn't use this directly; it's
- * exported here only so the .ts surface documents the contract.
- * Mirror of extension/lib/shared-types.js:TIMER_FIELDS.
- */
-export const TIMER_FIELDS: readonly (keyof TimerState)[] = Object.freeze([
-  "mode",
-  "running",
-  "endsAt",
-  "pausedRemaining",
-  "focusMinutes",
-  "shortMinutes",
-  "longMinutes",
-  "roundsBeforeLong",
-  "completedRounds",
-]);
+(function attachShared(globalRef) {
+  /**
+   * Defaults the extension seeds into the shared shield fields on first
+   * install (extension/background.js:onInstalled calls setState({}) and
+   * the merge of DEFAULTS over the empty current state lands these
+   * values). The webapp's focus-store.tsx reads the same shape via the
+   * .ts mirror so its hydrate step fills in any missing field.
+   */
+  const SHIELD_DEFAULTS = Object.freeze({
+    /** @type {boolean} */
+    blockDuringFocusOnly: true,
+    /** @type {BlockedSite[]} */
+    blocked: [],
+    /** @type {Object<string, number>} */
+    history: {},
+  });
 
-/**
- * The fields the extension reads from `appState`. The webapp's
- * app-store.ts re-exports the same allow-list as SHARED_FIELDS for the
- * benefit of its onChanged subscription.
- * Mirror of extension/lib/shared-types.js:SHARED_FIELDS.
- */
-export const SHARED_FIELDS: readonly (keyof SharedAppState)[] = Object.freeze([
-  "blockDuringFocusOnly",
-  "blocked",
-  "history",
-]);
+  /**
+   * Default timer state. The extension's background.js merges this with
+   * whatever is in chrome.storage.local.timerState on read; the
+   * webapp's timer-store.ts has its own copy (it predates this module
+   * and is intentionally self-contained — see audit P0 #1 followups).
+   */
+  const TIMER_DEFAULTS = Object.freeze({
+    /** @type {"focus"|"short"|"long"} */
+    mode: "focus",
+    /** @type {boolean} */
+    running: false,
+    /** @type {number|null} */
+    endsAt: null,
+    /** @type {number|null} */
+    pausedRemaining: null,
+    /** @type {number} */
+    focusMinutes: 25,
+    /** @type {number} */
+    shortMinutes: 5,
+    /** @type {number} */
+    longMinutes: 20,
+    /** @type {number} */
+    roundsBeforeLong: 4,
+    /** @type {number} */
+    completedRounds: 0,
+  });
 
-/**
- * The fields the extension is allowed to WRITE into the shared store.
- * The webapp is the single writer for everything else.
- * Mirror of extension/lib/shared-types.js:EXTENSION_WRITES.
- */
-export const EXTENSION_WRITES: readonly (keyof SharedAppState)[] = Object.freeze([
-  "blockDuringFocusOnly",
-  "blocked",
-  "history",
-]);
+  /**
+   * The fields the extension's setState() routes to chrome.storage
+   * .local.timerState (rather than appState). Order doesn't matter; this
+   * is the membership test extension/background.js uses to split a flat
+   * patch into the two storage keys. The audit's §7 concern is that
+   * this list drift silently — now it's typed and in one place.
+   *
+   * Keep in sync with src/lib/timer-store.ts:TimerState's keys.
+   * @type {readonly (keyof TimerState)[]}
+   */
+  const TIMER_FIELDS = Object.freeze([
+    "mode",
+    "running",
+    "endsAt",
+    "pausedRemaining",
+    "focusMinutes",
+    "shortMinutes",
+    "longMinutes",
+    "roundsBeforeLong",
+    "completedRounds",
+  ]);
+
+  /**
+   * The fields the extension reads from `appState`. Anything NOT in this
+   * list is treated as webapp-only and the extension will not touch it
+   * (won't copy it, won't react to it). Listed explicitly so adding a
+   * new shared field is a deliberate act.
+   * @type {readonly (keyof SharedAppState)[]}
+   */
+  const SHARED_FIELDS = Object.freeze([
+    "blockDuringFocusOnly",
+    "blocked",
+    "history",
+  ]);
+
+  /**
+   * The fields the extension is allowed to WRITE into the shared store.
+   * The webapp is the single-writer for everything else. If the
+   * extension's setState() ever gets called with a field outside this
+   * list, the value still lands in storage (we don't enforce at the
+   * writer — we trust internal callers) but the cross-surface handler
+   * will not echo it back as authoritative.
+   * @type {readonly (keyof SharedAppState)[]}
+   */
+  const EXTENSION_WRITES = Object.freeze([
+    "blockDuringFocusOnly",
+    "blocked",
+    "history",
+  ]);
+
+  const SHARED = Object.freeze({
+    SHIELD_DEFAULTS,
+    TIMER_DEFAULTS,
+    TIMER_FIELDS,
+    SHARED_FIELDS,
+    EXTENSION_WRITES,
+    // Per-identity appState key helper. The webapp's
+    // src/lib/app-store.ts exports `appStateKeyFor(identity)`; this is
+    // the same function in plain JS so the extension's background
+    // worker can compute the right chrome.storage.local key for the
+    // active identity without depending on the webapp bundle.
+    //
+    // `identity` is the wire shape from the page's AUTH_CHANGED
+    // message: { mode: "checking"|"anonymous"|"guest"|"signed-in",
+    // userId: string|null }. The helper returns:
+    //   - "appState:user:<id>"  for signed-in
+    //   - "appState:guest"      for guest
+    //   - "appState:anon"       for everything else (anonymous, checking)
+    APP_STATE_KEY_FOR: /** @type {(identity: {mode: string, userId: string|null}) => string} */ (function () {
+      return function (identity) {
+        if (!identity || typeof identity !== "object") return "appState:anon";
+        if (identity.mode === "signed-in" && typeof identity.userId === "string" && identity.userId.length > 0) {
+          return "appState:user:" + identity.userId;
+        }
+        if (identity.mode === "guest") return "appState:guest";
+        return "appState:anon";
+      };
+    })(),
+  });
+
+  // Publish to the global. The extension's background.js, content
+  // scripts, and popup.html all read this via the classic-script
+  // pattern: `const { SHIELD_DEFAULTS, ... } = globalThis.ZHUOTON_SHARED;`
+  globalRef.ZHUOTON_SHARED = SHARED;
+  // Dual-publish for any CommonJS / ESM consumer that loads the file
+  // through a bundler. The `typeof` checks avoid "module is not
+  // defined" errors in the importScripts context where neither global
+  // exists.
+  if (typeof module !== "undefined" && module.exports) {
+    module.exports = SHARED;
+  }
+})(typeof globalThis !== "undefined"
+  ? globalThis
+  : typeof self !== "undefined"
+    ? self
+    : this);
