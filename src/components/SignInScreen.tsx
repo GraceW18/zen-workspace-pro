@@ -355,22 +355,50 @@ export function SignInCard({ onGuest, onSignedIn }: SignInCardProps) {
   // or abandoning). We reload to pick up the new session cookie.
   // The reload is the simplest correct response — getCurrentUser
   // re-runs and the card flips to the signed-in view.
+  //
+  // SECURITY: do NOT compare e.origin to window.location.origin
+  // here. The sender is the popup (chrome-extension://<id>), the
+  // receiver is the iframe (https://zhuoton.wge1600.workers.dev).
+  // They are different origins by design — that's the whole point
+  // of cross-origin postMessage. e.origin will be the *sender's*
+  // origin (chrome-extension://...), so the check always fails
+  // and the listener bails out. The message's `source` field is
+  // the right trust gate: only our own popup.js produces
+  // `source: "zhuoton-extension"`, and the worst a malicious
+  // sender can do is trigger a reload — harmless.
   useEffect(() => {
+    // [DEBUG] instrumented so we can see whether the listener is
+    // actually being attached and whether it receives the message.
+    // Remove the console.logs once the reload is working.
+    // eslint-disable-next-line no-console
+    console.log("[OAUTH_LISTENER] effect setup, isFramed =", isFramed);
     if (!isFramed) return;
     const onMessage = (e: MessageEvent) => {
-      if (e.origin !== window.location.origin) return;
+      // eslint-disable-next-line no-console
+      console.log(
+        "[OAUTH_LISTENER] message received:",
+        e.data,
+        "origin =",
+        e.origin,
+      );
       const data = e.data as { source?: string; type?: string } | null;
-      if (!data || data.source !== "zhuoton-extension") return;
+      if (!data || data.source !== "zhuoton-extension") {
+        // eslint-disable-next-line no-console
+        console.log("[OAUTH_LISTENER] bail: bad source", data?.source);
+        return;
+      }
       if (data.type === "OAUTH_FINISHED") {
-        // The session cookie should be set on localhost:5173 by
-        // now (or never, if the user abandoned). Reload so the
-        // tree re-runs getCurrentUser and either shows the signed-
-        // in view or stays on the sign-in card with a clean state.
+        // eslint-disable-next-line no-console
+        console.log("[OAUTH_LISTENER] calling window.location.reload()");
         window.location.reload();
       }
     };
     window.addEventListener("message", onMessage);
-    return () => window.removeEventListener("message", onMessage);
+    return () => {
+      // eslint-disable-next-line no-console
+      console.log("[OAUTH_LISTENER] cleanup");
+      window.removeEventListener("message", onMessage);
+    };
   }, [isFramed]);
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -413,10 +441,15 @@ export function SignInCard({ onGuest, onSignedIn }: SignInCardProps) {
 
       <form onSubmit={handleSubmit} noValidate>
         <div className="mb-4">
-          <label className="mb-1.5 block text-[10px] tracking-[0.18em] text-primary">
+          <label
+            htmlFor="zw-signin-email"
+            className="mb-1.5 block text-[10px] tracking-[0.18em] text-primary"
+          >
             EMAIL
           </label>
           <input
+            id="zw-signin-email"
+            name="email"
             type="email"
             autoComplete="email"
             placeholder="you@studio.com"
@@ -428,10 +461,15 @@ export function SignInCard({ onGuest, onSignedIn }: SignInCardProps) {
 
         {mode === "create" && (
           <div className="mb-4">
-            <label className="mb-1.5 block text-[10px] tracking-[0.18em] text-primary">
+            <label
+              htmlFor="zw-signin-display-name"
+              className="mb-1.5 block text-[10px] tracking-[0.18em] text-primary"
+            >
               DISPLAY NAME <span className="text-muted-foreground normal-case tracking-normal">(optional)</span>
             </label>
             <input
+              id="zw-signin-display-name"
+              name="displayName"
               type="text"
               autoComplete="name"
               placeholder="Your name"
@@ -443,10 +481,15 @@ export function SignInCard({ onGuest, onSignedIn }: SignInCardProps) {
         )}
 
         <div className="relative mb-1">
-          <label className="mb-1.5 block text-[10px] tracking-[0.18em] text-primary">
+          <label
+            htmlFor="zw-signin-password"
+            className="mb-1.5 block text-[10px] tracking-[0.18em] text-primary"
+          >
             PASSWORD
           </label>
           <input
+            id="zw-signin-password"
+            name="password"
             type={showPassword ? "text" : "password"}
             autoComplete={mode === "sign-in" ? "current-password" : "new-password"}
             placeholder="••••••••••"
@@ -457,6 +500,7 @@ export function SignInCard({ onGuest, onSignedIn }: SignInCardProps) {
           <button
             type="button"
             aria-label={showPassword ? "Hide password" : "Show password"}
+            aria-controls="zw-signin-password"
             onClick={() => setShowPassword((v) => !v)}
             className="absolute right-3.5 top-[38px] text-primary"
           >
@@ -465,8 +509,13 @@ export function SignInCard({ onGuest, onSignedIn }: SignInCardProps) {
         </div>
 
         <div className="mb-[22px] mt-1.5 flex items-center justify-between text-xs text-muted-foreground">
-          <label className="inline-flex cursor-pointer items-center gap-2">
+          <label
+            htmlFor="zw-signin-keep-signed-in"
+            className="inline-flex cursor-pointer items-center gap-2"
+          >
             <input
+              id="zw-signin-keep-signed-in"
+              name="keepSignedIn"
               type="checkbox"
               checked={keepSignedIn}
               onChange={(e) => setKeepSignedIn(e.target.checked)}

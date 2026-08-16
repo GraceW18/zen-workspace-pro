@@ -159,6 +159,7 @@ function verifyToken(token: string, secret: string): {
   const parts = token.split('.')
   if (parts.length !== 4) return { ok: false }
   const [random, expStr, userId, tag] = parts
+  if (!random || !expStr || !userId || !tag) return { ok: false }
   const expiresAt = Number.parseInt(expStr, 36)
   if (!Number.isFinite(expiresAt)) return { ok: false }
   const expected = hmac(secret, `${random}.${expStr}.${userId}`)
@@ -181,10 +182,11 @@ function setSessionCookie(token: string, expiresAt: number): void {
   // Production (https) MUST use Secure; dev (http) MUST NOT, or
   // the browser silently drops the cookie and login looks broken.
   const secureFlag = isSecureContext(env) ? 'Secure' : null
+  const sameSite = isSecureContext(env) ? 'None' : 'Lax'
   const parts = [
     `${name}=${token}`,
     'HttpOnly',
-    'SameSite=Lax',
+    `SameSite=${sameSite}`,
     'Path=/',
     `Max-Age=${maxAge}`,
   ]
@@ -196,10 +198,11 @@ export function clearSessionCookie(): void {
   const env = getAppEnv()
   const name = cookieName()
   const secureFlag = isSecureContext(env) ? 'Secure' : null
+  const sameSite = isSecureContext(env) ? 'None' : 'Lax'
   const parts = [
     `${name}=`,
     'HttpOnly',
-    'SameSite=Lax',
+    `SameSite=${sameSite}`,
     'Path=/',
     'Max-Age=0',
   ]
@@ -394,7 +397,7 @@ function verifyOAuthState(
   const parts = cookie.split('.')
   if (parts.length !== 4) return { ok: false }
   const [_prefix, state, verifier, tag] = parts
-  if (_prefix !== 'oauth') return { ok: false }
+  if (_prefix !== 'oauth' || !state || !verifier || !tag) return { ok: false }
   const expected = hmac(secret, `oauth.${state}.${verifier}`)
   if (expected.length !== tag.length) return { ok: false }
   if (!timingSafeEqual(Buffer.from(expected), Buffer.from(tag))) {
