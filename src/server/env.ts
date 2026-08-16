@@ -121,14 +121,14 @@ function localEnvFromProcess(): AppEnv {
   }
   const env = {
     SESSION_SECRET: sessionSecret,
-    COOKIE_SECURE: process.env.COOKIE_SECURE ?? 'false', // dev runs on http://localhost
+    COOKIE_SECURE: process.env['COOKIE_SECURE'] ?? 'false', // dev runs on http://localhost
 
-    GOOGLE_OAUTH_CLIENT_ID: process.env.GOOGLE_OAUTH_CLIENT_ID ?? '',
-    GOOGLE_OAUTH_CLIENT_SECRET: process.env.GOOGLE_OAUTH_CLIENT_SECRET ?? '',
+    GOOGLE_OAUTH_CLIENT_ID: process.env['GOOGLE_OAUTH_CLIENT_ID'] ?? '',
+    GOOGLE_OAUTH_CLIENT_SECRET: process.env['GOOGLE_OAUTH_CLIENT_SECRET'] ?? '',
     GOOGLE_OAUTH_REDIRECT_URI:
-      process.env.GOOGLE_OAUTH_REDIRECT_URI ?? 'http://localhost:5173/api/oauth/google/callback',
+      process.env['GOOGLE_OAUTH_REDIRECT_URI'] ?? 'http://localhost:5173/api/oauth/google/callback',
 
-    APP_ORIGIN: process.env.APP_ORIGIN ?? 'http://localhost:5173',
+    APP_ORIGIN: process.env['APP_ORIGIN'] ?? 'http://localhost:5173',
     // Local DB: the dev harness (scripts/dev-db.ts) installs a
     // D1-compatible in-memory shim onto `globalThis.__ZHUOTON_DEV_DB`.
     // If it's not there, the auth functions will throw with a clear

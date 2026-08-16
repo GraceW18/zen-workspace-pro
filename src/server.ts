@@ -33,16 +33,16 @@ async function getServerEntry(): Promise<ServerEntry> {
 // configured via `wrangler secret put`.
 function synthAppEnv(env: Record<string, unknown>): AppEnv {
   return {
-    SESSION_SECRET: (env.SESSION_SECRET as string) ?? "",
-    COOKIE_SECURE: (env.COOKIE_SECURE as string) ?? "true",
-    APP_ORIGIN: (env.APP_ORIGIN as string) ?? "",
-    GOOGLE_OAUTH_CLIENT_ID: (env.GOOGLE_OAUTH_CLIENT_ID as string) ?? "",
-    GOOGLE_OAUTH_CLIENT_SECRET: (env.GOOGLE_OAUTH_CLIENT_SECRET as string) ?? "",
+    SESSION_SECRET: (env["SESSION_SECRET"] as string) ?? "",
+    COOKIE_SECURE: (env["COOKIE_SECURE"] as string) ?? "true",
+    APP_ORIGIN: (env["APP_ORIGIN"] as string) ?? "",
+    GOOGLE_OAUTH_CLIENT_ID: (env["GOOGLE_OAUTH_CLIENT_ID"] as string) ?? "",
+    GOOGLE_OAUTH_CLIENT_SECRET: (env["GOOGLE_OAUTH_CLIENT_SECRET"] as string) ?? "",
     GOOGLE_OAUTH_REDIRECT_URI:
-      (env.GOOGLE_OAUTH_REDIRECT_URI as string) ??
-      `${(env.APP_ORIGIN as string) ?? ""}/api/oauth/google/callback`,
+      (env["GOOGLE_OAUTH_REDIRECT_URI"] as string) ??
+      `${(env["APP_ORIGIN"] as string) ?? ""}/api/oauth/google/callback`,
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    DB: env.DB as any,
+    DB: env["DB"] as any,
   };
 }
 

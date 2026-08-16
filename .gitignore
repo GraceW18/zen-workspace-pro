@@ -16,6 +16,8 @@ dist-ssr
 .nitro
 *.local
 
+*.pem
+
 # Wrangler / Cloudflare
 .wrangler/
 .dev.vars

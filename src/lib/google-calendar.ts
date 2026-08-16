@@ -246,7 +246,15 @@ async function fetchGoogleProfile(token: string): Promise<GoogleProfile> {
  *  with Google, so "Disconnect" actually ends the grant rather than just
  *  hiding the UI while the token stays valid server-side. Best-effort —
  *  if the revoke call fails (e.g. offline), we still clear the local
- *  cache so the app's own state is consistent either way. */
+ *  cache so the app's own state is consistent either way.
+ *
+ *  IMPORTANT: this is for the explicit "Disconnect Google Calendar"
+ *  action only (IntegrationsPanel). It must never be called from a
+ *  plain app sign-out — revoking the grant server-side is a much
+ *  stronger action than the user asked for, and (per the 403-on-
+ *  resign-in investigation) mixing revoke with a routine sign-in/
+ *  sign-out cycle is what produces stale, inconsistent OAuth state.
+ *  For sign-out, use clearIdentityCache() below instead. */
 export async function disconnectGoogle(token?: string): Promise<void> {
   if (!token) return;
   if (hasIdentityApi()) {
@@ -265,6 +273,36 @@ export async function disconnectGoogle(token?: string): Promise<void> {
     await callBridge<{ ok: boolean }>("DISCONNECT_GOOGLE", { token });
   } catch {
     // Best-effort — same as above.
+  }
+}
+
+/** Clears every OAuth token Chrome has cached for this extension,
+ *  WITHOUT revoking the grant with Google (no call to REVOKE_URL). The
+ *  user's underlying Google Calendar authorization stays intact
+ *  server-side — this only forces Chrome to forget its local copy.
+ *
+ *  Call this on app sign-out. Chrome's identity cache lives entirely
+ *  outside the app's own session lifecycle: after a sign-out, Chrome
+ *  can still think of the extension as "connected" to the same Google
+ *  account and try to silently reuse that cached grant state on the
+ *  next getAuthToken({interactive: true}) call. When that background
+ *  reuse attempt is inconsistent with what Google's endpoint expects
+ *  for a fresh interactive request, Google returns a bare 403 ("you do
+ *  not have access to this page") instead of the consent screen.
+ *  Clearing the cache first guarantees the next sign-in is a genuine,
+ *  clean interactive request. Best-effort — failures are swallowed so
+ *  sign-out never blocks or errors on this. */
+export async function clearIdentityCache(): Promise<void> {
+  if (hasIdentityApi()) {
+    await new Promise<void>((resolve) => {
+      chrome.identity.clearAllCachedAuthTokens(() => resolve());
+    });
+    return;
+  }
+  try {
+    await callBridge<{ ok: boolean }>("CLEAR_IDENTITY_CACHE");
+  } catch {
+    // Best-effort — sign-out should never fail because of this.
   }
 }
 

@@ -12,6 +12,7 @@ import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as AppRouteImport } from './routes/app'
 import { Route as ExtensionRouteImport } from './routes/extension'
+import { Route as ApiOauthGoogleIndexRouteImport } from './routes/api/oauth/google/index'
 import { Route as ApiOauthGoogleCallbackRouteImport } from './routes/api/oauth/google/callback'
 import { Route as ApiOauthMicrosoftCallbackRouteImport } from './routes/api/oauth/microsoft/callback'
 
@@ -28,6 +29,11 @@ const AppRoute = AppRouteImport.update({
 const ExtensionRoute = ExtensionRouteImport.update({
   id: '/extension',
   path: '/extension',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiOauthGoogleIndexRoute = ApiOauthGoogleIndexRouteImport.update({
+  id: '/api/oauth/google/',
+  path: '/api/oauth/google/',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ApiOauthGoogleCallbackRoute = ApiOauthGoogleCallbackRouteImport.update({
@@ -48,6 +54,7 @@ export interface FileRoutesByFullPath {
   '/extension': typeof ExtensionRoute
   '/api/oauth/google/callback': typeof ApiOauthGoogleCallbackRoute
   '/api/oauth/microsoft/callback': typeof ApiOauthMicrosoftCallbackRoute
+  '/api/oauth/google/': typeof ApiOauthGoogleIndexRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
@@ -55,6 +62,7 @@ export interface FileRoutesByTo {
   '/extension': typeof ExtensionRoute
   '/api/oauth/google/callback': typeof ApiOauthGoogleCallbackRoute
   '/api/oauth/microsoft/callback': typeof ApiOauthMicrosoftCallbackRoute
+  '/api/oauth/google': typeof ApiOauthGoogleIndexRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -63,6 +71,7 @@ export interface FileRoutesById {
   '/extension': typeof ExtensionRoute
   '/api/oauth/google/callback': typeof ApiOauthGoogleCallbackRoute
   '/api/oauth/microsoft/callback': typeof ApiOauthMicrosoftCallbackRoute
+  '/api/oauth/google/': typeof ApiOauthGoogleIndexRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -72,6 +81,7 @@ export interface FileRouteTypes {
     | '/extension'
     | '/api/oauth/google/callback'
     | '/api/oauth/microsoft/callback'
+    | '/api/oauth/google/'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
@@ -79,6 +89,7 @@ export interface FileRouteTypes {
     | '/extension'
     | '/api/oauth/google/callback'
     | '/api/oauth/microsoft/callback'
+    | '/api/oauth/google'
   id:
     | '__root__'
     | '/'
@@ -86,6 +97,7 @@ export interface FileRouteTypes {
     | '/extension'
     | '/api/oauth/google/callback'
     | '/api/oauth/microsoft/callback'
+    | '/api/oauth/google/'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -94,6 +106,7 @@ export interface RootRouteChildren {
   ExtensionRoute: typeof ExtensionRoute
   ApiOauthGoogleCallbackRoute: typeof ApiOauthGoogleCallbackRoute
   ApiOauthMicrosoftCallbackRoute: typeof ApiOauthMicrosoftCallbackRoute
+  ApiOauthGoogleIndexRoute: typeof ApiOauthGoogleIndexRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -119,6 +132,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ExtensionRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/oauth/google/': {
+      id: '/api/oauth/google/'
+      path: '/api/oauth/google'
+      fullPath: '/api/oauth/google/'
+      preLoaderRoute: typeof ApiOauthGoogleIndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/oauth/google/callback': {
       id: '/api/oauth/google/callback'
       path: '/api/oauth/google/callback'
@@ -142,6 +162,7 @@ const rootRouteChildren: RootRouteChildren = {
   ExtensionRoute: ExtensionRoute,
   ApiOauthGoogleCallbackRoute: ApiOauthGoogleCallbackRoute,
   ApiOauthMicrosoftCallbackRoute: ApiOauthMicrosoftCallbackRoute,
+  ApiOauthGoogleIndexRoute: ApiOauthGoogleIndexRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

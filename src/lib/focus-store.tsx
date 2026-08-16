@@ -426,6 +426,23 @@ export function FocusProvider({ children }: { children: ReactNode }) {
     } catch {
       // Ignore — local state is already cleared
     }
+    // Clear Chrome's cached Google identity token (extension context
+    // only — this is a no-op/soft-fail everywhere else, including the
+    // plain webapp tab). This does NOT revoke the Google grant server-
+    // side (no call to oauth2.googleapis.com/revoke) — the user's
+    // Calendar connection, if any, stays intact. It only forces the
+    // next chrome.identity.getAuthToken({interactive: true}) call to
+    // do a genuine fresh interactive request instead of Chrome silently
+    // trying to reuse cached grant state left over from the previous
+    // sign-in. Without this, that stale reuse attempt is what produced
+    // Google's bare 403 ("you do not have access to this page") on
+    // re-sign-in inside the extension popup.
+    try {
+      const { clearIdentityCache } = await import("./google-calendar");
+      await clearIdentityCache();
+    } catch {
+      // Best-effort — never let this block or fail sign-out.
+    }
   }, [signOutFn]);
 
   const continueAsGuest = useCallback(() => {

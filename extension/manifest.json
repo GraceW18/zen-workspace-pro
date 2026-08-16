@@ -3,6 +3,7 @@
   "name": "Zhuoton - Focus Layer",
   "version": "1.0.0",
   "description": "Pomodoro, site shield, tagged tasks, calendar, notes and focus analytics in one in-page panel.",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAr7AZKTdVgTOIfF8rmPyXwONGQe3kXh3VWIVZ850I3M5q6K/opo5elgp0Fvhs2y5MlaTiolfNPYVb31wIn8Y/5VzoRofzBuIczkpG6KTQJW5B8SLC/3waop/XcUkRlvY6LuKPwO6XHvxS2tOG6BRsHL4rn2TdpK3qIij4HwR7M7U8uISOFu3RGkp1U/c/MQsMPadwL9gm1Pp8dmE+iYL/jerANiT6QD+Gv5yvVaznYERIJzV7D1rxeOtdFPU4ms5aZ5X1I/aVjHJtwN3E9N9nrpryYgOwMDNQPylUoRw9pJxi+oc4S1jKa3hFN69oiExlDsy/mUKkodLRTHPIGKUPswIDAQAB",
   "permissions": [
     "storage",
     "tabs",

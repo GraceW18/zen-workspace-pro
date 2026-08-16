@@ -216,6 +216,25 @@ function handleDisconnectGoogle(token, sendResponse) {
   });
 }
 
+// Clears EVERY cached OAuth token Chrome is holding for this extension
+// (not just one token value). Unlike handleDisconnectGoogle, this does
+// NOT call Google's /revoke endpoint — the grant stays alive server-side,
+// only Chrome's local identity cache is wiped. This is what we want on
+// a plain app sign-out: the next interactive getAuthToken() call is
+// forced to do a genuine fresh request instead of Chrome silently trying
+// to reuse cached grant state that's now out of sync with the app's own
+// session — that mismatch is what was producing Google's 403 "you do
+// not have access to this page" on re-sign-in.
+function handleClearIdentityCache(sendResponse) {
+  try {
+    chrome.identity.clearAllCachedAuthTokens(() => {
+      sendResponse({ ok: true });
+    });
+  } catch (e) {
+    sendResponse({ ok: false, error: e instanceof Error ? e.message : String(e) });
+  }
+}
+
 chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
   (async () => {
     if (msg.type === "GET_STATE") sendResponse(await getState());
@@ -233,6 +252,10 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
     }
     else if (msg.type === "DISCONNECT_GOOGLE") {
       handleDisconnectGoogle(msg.token, sendResponse);
+      return;
+    }
+    else if (msg.type === "CLEAR_IDENTITY_CACHE") {
+      handleClearIdentityCache(sendResponse);
       return;
     }
     else sendResponse(null);

@@ -237,7 +237,7 @@ export function SignInScreen({
               strokeLinejoin="round"
               className="size-4"
             >
-              <polyline points="9 18 15 12 9 6" />
+              <polyline points="9 18 15 12 15 6" />
             </svg>
           </button>
         </div>
@@ -320,12 +320,58 @@ export function SignInCard({ onGuest, onSignedIn }: SignInCardProps) {
 
   const startGoogleSignIn = useServerFn(startGoogleOAuth);
 
+  // Detect if we're rendered inside the Chrome extension popup's
+  // iframe (or any other frame). When we are, we CANNOT do the
+  // OAuth here — Google's origin check sees the top-level origin
+  // (chrome-extension://<id>) and returns 403 before the user can
+  // pick an account. Instead, we postMessage the parent popup
+  // asking it to open the OAuth URL in a new top-level window via
+  // chrome.windows.create, which puts the request back into a
+  // first-party context (top-level origin = http://localhost:5173).
+  const isFramed =
+    typeof window !== "undefined" && window.self !== window.top;
+
   const handleGoogleClick = () => {
     setError(null);
+    if (isFramed) {
+      // "*" targetOrigin is safe here: the receiver is the popup's
+      // window.parent, which is the only thing that can be our
+      // parent in this UI, and popup.js validates the iframe's
+      // origin (APP_ORIGIN) before acting on the message.
+      window.parent.postMessage(
+        { source: "zhuoton-webapp", type: "GOOGLE_SIGN_IN" },
+        "*",
+      );
+      return;
+    }
     startGoogleSignIn().catch((err: Error) => {
       setError(err.message || "Google sign-in failed to start.");
     });
   };
+
+  // When the popup opens the OAuth window, it tracks its id and
+  // posts { source: 'zhuoton-extension', type: 'OAUTH_FINISHED' }
+  // back to us when the user closes it (after picking an account
+  // or abandoning). We reload to pick up the new session cookie.
+  // The reload is the simplest correct response — getCurrentUser
+  // re-runs and the card flips to the signed-in view.
+  useEffect(() => {
+    if (!isFramed) return;
+    const onMessage = (e: MessageEvent) => {
+      if (e.origin !== window.location.origin) return;
+      const data = e.data as { source?: string; type?: string } | null;
+      if (!data || data.source !== "zhuoton-extension") return;
+      if (data.type === "OAUTH_FINISHED") {
+        // The session cookie should be set on localhost:5173 by
+        // now (or never, if the user abandoned). Reload so the
+        // tree re-runs getCurrentUser and either shows the signed-
+        // in view or stays on the sign-in card with a clean state.
+        window.location.reload();
+      }
+    };
+    window.addEventListener("message", onMessage);
+    return () => window.removeEventListener("message", onMessage);
+  }, [isFramed]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();

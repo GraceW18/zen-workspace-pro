@@ -4,9 +4,10 @@
 //      worker into the page as a window 'message' event.
 //   2. Forwards page-side 'REQUEST_STATE' requests back to the background.
 //   3. (NEW) Forwards OAuth requests (chrome.identity.getAuthToken /
-//      removeCachedAuthToken) from the page to the background, and relays
-//      the response back. This is what lets the React panel's "Connect
-//      Google Calendar" button actually work — chrome.identity is not
+//      removeCachedAuthToken / clearAllCachedAuthTokens) from the page to
+//      the background, and relays the response back. This is what lets
+//      the React panel's "Connect Google Calendar" button (and the
+//      sign-out cache-clear call) actually work — chrome.identity is not
 //      available in the page's main world or in the content script itself,
 //      only in the extension's background / popup / options pages. The
 //      background is the only place in the extension that can call it.
@@ -57,6 +58,7 @@
     "CONNECT_GOOGLE",
     "GET_SILENT_TOKEN",
     "DISCONNECT_GOOGLE",
+    "CLEAR_IDENTITY_CACHE",
   ]);
 
   // page -> background

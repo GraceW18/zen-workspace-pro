@@ -229,7 +229,7 @@ export const signUpWithPassword = createServerFn({ method: 'POST' })
  * rotating any existing sessions (session-fixation defence).
  *
  * Failure modes:
- *   - 'invalid_credentials' ΓÇö for both "no such user" and
+ *   - 'invalid_credentials' for both "no such user" and
  *     "wrong password" (defeats account enumeration)
  *   - 'oauth_only' ΓÇö the account exists but has no password
  *     (Google-only account). We surface this as a distinct code
