@@ -2,6 +2,7 @@ import { useRef, useState } from "react";
 import { ImageUp, Trash2 } from "lucide-react";
 import { useFocus } from "@/lib/focus-store";
 import { cn } from "@/lib/utils";
+import { NumberStepper } from "@/components/ui/number-stepper";
 import dunes from "@/assets/bg-dunes.jpg";
 import studio from "@/assets/bg-studio.jpg";
 import rain from "@/assets/bg-rain.jpg";
@@ -101,14 +102,14 @@ export function AmbiencePanel() {
           </p>
         )}
         <label className="mt-4 block text-xs text-muted-foreground">
-          Scrim strength · {state.settings.ambientOpacity}%
-          <input
-            type="range"
+          Scrim strength
+          <NumberStepper
+            value={state.settings.ambientOpacity}
             min={0}
             max={95}
-            value={state.settings.ambientOpacity}
-            onChange={(e) => setSettings({ ambientOpacity: Number(e.target.value) })}
-            className="mt-2 w-full accent-[var(--ochre)]"
+            step={5}
+            unit="%"
+            onChange={(v) => setSettings({ ambientOpacity: v })}
           />
         </label>
       </div>
@@ -118,23 +119,42 @@ export function AmbiencePanel() {
         <div className="mt-3 grid gap-3 sm:grid-cols-2">
           {(
             [
-              ["focusMinutes", "Focus", 5, 90],
-              ["shortMinutes", "Short break", 1, 30],
-              ["longMinutes", "Long break", 5, 60],
-              ["roundsBeforeLong", "Rounds per set", 2, 8],
+              { key: "focusMinutes", label: "Focus", min: 5, max: 90, step: 5, unit: "min", presets: [15, 25, 45, 60] },
+              { key: "shortMinutes", label: "Short break", min: 1, max: 30, step: 1, unit: "min", presets: [5, 10] },
+              { key: "longMinutes", label: "Long break", min: 5, max: 60, step: 5, unit: "min", presets: [15, 30] },
+              { key: "roundsBeforeLong", label: "Rounds per set", min: 2, max: 8, step: 1, unit: "", presets: [4] },
             ] as const
-          ).map(([key, label, min, max]) => (
-            <label key={key} className="text-xs text-muted-foreground">
-              {label} · <span className="text-foreground">{state.settings[key]}</span>
-              <input
-                type="range"
+          ).map(({ key, label, min, max, step, unit, presets }) => (
+            <div key={key} className="text-xs text-muted-foreground">
+              <div className="mb-1.5">{label}</div>
+              <NumberStepper
+                value={state.settings[key]}
                 min={min}
                 max={max}
-                value={state.settings[key]}
-                onChange={(e) => setSettings({ [key]: Number(e.target.value) })}
-                className="mt-1.5 w-full accent-[var(--ochre)]"
+                step={step}
+                unit={unit}
+                onChange={(v) => setSettings({ [key]: v })}
               />
-            </label>
+              {presets.length > 0 && (
+                <div className="mt-1.5 flex flex-wrap gap-1">
+                  {presets.map((p) => (
+                    <button
+                      key={p}
+                      type="button"
+                      onClick={() => setSettings({ [key]: p })}
+                      className={cn(
+                        "rounded-full border px-2 py-0.5 text-[10px] transition-colors",
+                        state.settings[key] === p
+                          ? "border-primary bg-primary/15 text-primary"
+                          : "border-border text-muted-foreground hover:border-primary/50 hover:text-foreground",
+                      )}
+                    >
+                      {p}{unit}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
           ))}
         </div>
         <div className="mt-3 space-y-2">
@@ -153,13 +173,29 @@ export function AmbiencePanel() {
               <span
                 className={cn(
                   "relative h-5 w-9 rounded-full transition-colors",
-                  state.settings[key] ? "bg-primary" : "bg-accent",
+                  state.settings[key]
+                    ? "bg-primary"
+                    // Off-track was bg-accent (#424941) which sits ~1
+                    // shade above the panel surface (#2B302A) and
+                    // visually disappears. Lifting to a clearly
+                    // visible neutral makes the toggle read as a
+                    // toggle even when off.
+                    : "bg-foreground/20",
                 )}
               >
                 <span
                   className={cn(
-                    "absolute top-0.5 size-4 rounded-full bg-background transition-transform",
-                    state.settings[key] ? "translate-x-[1.15rem]" : "translate-x-0.5",
+                    // Positioned with `inset-y-0.5` + `left-0.5` /
+                    // `right-0.5` instead of `translate-x-[1.15rem]`.
+                    // The old translate math (1.15rem = 18.4px) was
+                    // wider than the actual available travel inside
+                    // a 36px pill with a 16px circle (max 16px), so
+                    // the knob visibly jutted past the right edge in
+                    // the on state. Using `right-0.5` when on
+                    // guarantees the circle stays inside the pill
+                    // regardless of sizing.
+                    "absolute inset-y-0.5 size-4 rounded-full bg-background shadow-sm transition-all duration-200",
+                    state.settings[key] ? "right-0.5" : "left-0.5",
                   )}
                 />
               </span>
