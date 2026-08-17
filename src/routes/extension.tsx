@@ -1,6 +1,4 @@
-import { useState } from "react";
 import { createFileRoute } from "@tanstack/react-router";
-import { X } from "lucide-react";
 import { ExtensionPanel } from "@/components/ExtensionPanel";
 import { SignInCard } from "@/components/SignInScreen";
 import { ZhuotonLogo } from "@/components/ZhuotonLogo";
@@ -19,8 +17,6 @@ const POPUP_HEIGHT = 560;
 function ExtensionRoute() {
   // Auth state managed by FocusProvider — no local getCurrentUser call needed.
   const { authMode, continueAsGuest } = useFocus();
-
-  const [guestNoticeDismissed, setGuestNoticeDismissed] = useState(false);
 
   // Session check in flight
   if (authMode === "checking") {
@@ -55,23 +51,13 @@ function ExtensionRoute() {
     );
   }
 
-  // Guest or signed-in: show the extension panel
+  // Guest or signed-in: show the extension panel. The guest notice is
+  // rendered inside <ExtensionPanel> itself (see ExtensionPanel.tsx) —
+  // previously this route also rendered a separate notice above the
+  // panel, which produced a redundant "empty-looking" red bar on top
+  // of the real one. Keep a single source of truth for that banner.
   return (
     <div style={{ width: POPUP_WIDTH }}>
-      {authMode === "guest" && !guestNoticeDismissed && (
-        <div
-          className="flex items-start gap-2 border-b border-destructive/30 bg-destructive/10
-                     px-3 py-2 text-[11px] leading-snug text-destructive"
-        >
-          <button
-            aria-label="Dismiss"
-            onClick={() => setGuestNoticeDismissed(true)}
-            className="shrink-0 opacity-70 hover:opacity-100"
-          >
-            <X className="size-3.5" />
-          </button>
-        </div>
-      )}
       <ExtensionPanel guest={authMode === "guest"} fill />
     </div>
   );

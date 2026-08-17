@@ -87,16 +87,19 @@
  * Mirrored from src/lib/timer-store.ts:TimerState — both files use the
  * same JSDoc typedef via the .ts mirror.
  *
+ * NOTE: focusMinutes / shortMinutes / longMinutes / roundsBeforeLong
+ * used to live here, but they belong to the per-user appState.settings,
+ * NOT the device-shared timer. Storing them in timerState caused the
+ * "settings say 25, timer says 45" mismatch. They are now stripped on
+ * read (see LEGACY_MINUTE_FIELDS in src/lib/timer-store.ts) and
+ * ignored on write.
+ *
  * @typedef {Object} TimerState
  * @property {"focus"|"short"|"long"} mode
  * @property {boolean} running
  * @property {number|null} endsAt                Absolute ms timestamp; null
  *                                               when paused/idle.
  * @property {number|null} pausedRemaining       ms remaining when paused.
- * @property {number} focusMinutes
- * @property {number} shortMinutes
- * @property {number} longMinutes
- * @property {number} roundsBeforeLong
  * @property {number} completedRounds
  */
 
@@ -147,6 +150,10 @@
    * whatever is in chrome.storage.local.timerState on read; the
    * webapp's timer-store.ts has its own copy (it predates this module
    * and is intentionally self-contained — see audit P0 #1 followups).
+   *
+   * The per-mode minutes are NOT here. They live in
+   * appState.settings (per-user) so the timer always uses the
+   * currently-signed-in user's Pomodoro rhythm.
    */
   const TIMER_DEFAULTS = Object.freeze({
     /** @type {"focus"|"short"|"long"} */
@@ -158,14 +165,6 @@
     /** @type {number|null} */
     pausedRemaining: null,
     /** @type {number} */
-    focusMinutes: 25,
-    /** @type {number} */
-    shortMinutes: 5,
-    /** @type {number} */
-    longMinutes: 20,
-    /** @type {number} */
-    roundsBeforeLong: 4,
-    /** @type {number} */
     completedRounds: 0,
   });
 
@@ -176,7 +175,9 @@
    * patch into the two storage keys. The audit's §7 concern is that
    * this list drift silently — now it's typed and in one place.
    *
-   * Keep in sync with src/lib/timer-store.ts:TimerState's keys.
+   * Keep in sync with src/lib/timer-store.ts:TimerState's keys. The
+   * per-mode minute fields (focusMinutes etc.) are deliberately
+   * absent — they belong in appState.settings, not here.
    * @type {readonly (keyof TimerState)[]}
    */
   const TIMER_FIELDS = Object.freeze([
@@ -184,10 +185,6 @@
     "running",
     "endsAt",
     "pausedRemaining",
-    "focusMinutes",
-    "shortMinutes",
-    "longMinutes",
-    "roundsBeforeLong",
     "completedRounds",
   ]);
 

@@ -23,7 +23,6 @@ import {
   readAppState,
   writeAppState,
   writeAppStateWithoutHistory,
-  clearAppState,
   subscribeToAppState,
   hydrateAppState,
   logStorageDiagnostic,
@@ -269,7 +268,7 @@ export function FocusProvider({ children }: { children: ReactNode }) {
   const [appState, setAppState] = useState<AppState>(initialAppState);
   const [appHydrated, setAppHydrated] = useState(false);
   const [timerState, setTimerStateLocal] = useState<TimerState>(TIMER_DEFAULTS);
-  const [remaining, setRemaining] = useState<number>(TIMER_DEFAULTS.focusMinutes * 60);
+  const [remaining, setRemaining] = useState<number>(initialAppState.settings.focusMinutes * 60);
   const [activeTaskId, setActiveTaskId] = useState<string | null>(null);
   const sessionStartRef = useRef<number | null>(null);
   const authChannelRef = useRef<BroadcastChannel | null>(null);
@@ -535,15 +534,6 @@ export function FocusProvider({ children }: { children: ReactNode }) {
   );
 
   const doSignOut = useCallback(async () => {
-    // Remember who we're signing out so we can clear THEIR slot, not
-    // whoever happens to be the active identity by the time the async
-    // work below resolves. After this point the active identity is
-    // `anon` and we MUST NOT write to the signed-in user's slot.
-    const previousUser = currentUser;
-    const previousIdentity: AppStateIdentity = previousUser
-      ? { kind: "user", userId: previousUser.id }
-      : { kind: "anon" };
-
     // Update UI immediately (optimistic). The in-memory state is wiped
     // to defaults so the SignInScreen can't briefly show the previous
     // user's data while we wait for the server roundtrip.
@@ -566,14 +556,21 @@ export function FocusProvider({ children }: { children: ReactNode }) {
       // Ignore — local state is already cleared
     }
 
-    // Best-effort: wipe the previous user's chrome.storage slot so
-    // there's no chance of a stale read on the next device-shared
-    // sign-in. We deliberately keep the localStorage fallback slot
-    // (per-origin, per-user) so a re-sign-in on the same browser still
-    // finds their cached data.
-    if (previousUser) {
-      void clearAppState(previousIdentity).catch(() => {});
-    }
+    // ── Do NOT clear the previous user's chrome.storage slot. ────────────
+    //
+    // The whole point of namespacing storage by user id is that the
+    // previous user's data is ISOLATED, not DESTROYED. Their slot
+    // `appState:user:<id>` is unreachable from any other identity
+    // (a guest or a different signed-in user) and will be rehydrated
+    // automatically if THIS same user signs back in. Wiping it on
+    // sign-out would (a) be data loss for the user, and (b) make
+    // re-sign-in show an empty workspace, which is the bug we just
+    // fixed here.
+    //
+    // If the user wants to delete their cached data, the Settings
+    // panel has an explicit "Clear local data" button that calls
+    // clearAppState directly. That's the only path that should ever
+    // touch another user's slot.
 
     // Clear Chrome's cached Google identity token (extension context
     // only — this is a no-op/soft-fail everywhere else, including the
@@ -592,7 +589,7 @@ export function FocusProvider({ children }: { children: ReactNode }) {
     } catch {
       // Best-effort — never let this block or fail sign-out.
     }
-  }, [signOutFn, currentUser]);
+  }, [signOutFn]);
 
   const continueAsGuest = useCallback(async () => {
     // Reset in-memory state to defaults — the previous user (or anon
@@ -716,27 +713,47 @@ export function FocusProvider({ children }: { children: ReactNode }) {
 
   // ── Timer state ────────────────────────────────────────────────────────────
   useEffect(() => {
+    const settingsMinutes = {
+      focusMinutes: appState.settings.focusMinutes,
+      shortMinutes: appState.settings.shortMinutes,
+      longMinutes: appState.settings.longMinutes,
+    };
     readTimerState().then((ts) => {
       setTimerStateLocal(ts);
-      setRemaining(computeRemaining(ts));
+      setRemaining(computeRemaining(ts, settingsMinutes));
       if (ts.running) {
         sessionStartRef.current =
           Date.now() -
-          (ts.focusMinutes * 60_000 - (ts.endsAt ? ts.endsAt - Date.now() : 0));
+          (settingsMinutes.focusMinutes * 60_000 -
+            (ts.endsAt ? ts.endsAt - Date.now() : 0));
       }
     });
     const unsub = subscribeToTimerState((ts) => {
       setTimerStateLocal(ts);
-      setRemaining(computeRemaining(ts));
+      setRemaining(
+        computeRemaining(ts, {
+          focusMinutes: appState.settings.focusMinutes,
+          shortMinutes: appState.settings.shortMinutes,
+          longMinutes: appState.settings.longMinutes,
+        }),
+      );
     });
     return unsub;
-  }, []);
+    // appState.settings.* intentionally drives re-subscribe so a
+    // Pomodoro rhythm change in Settings re-computes remaining
+    // immediately.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [appState.settings.focusMinutes, appState.settings.shortMinutes, appState.settings.longMinutes]);
 
   // ── Countdown tick ────────────────────────────────────────────────────────
   useEffect(() => {
     if (!timerState.running) return;
     const id = window.setInterval(() => {
-      const r = computeRemaining(timerState);
+      const r = computeRemaining(timerState, {
+        focusMinutes: appState.settings.focusMinutes,
+        shortMinutes: appState.settings.shortMinutes,
+        longMinutes: appState.settings.longMinutes,
+      });
       setRemaining(r);
       if (r <= 0) {
         window.setTimeout(() => advance(), 0);
@@ -759,14 +776,19 @@ export function FocusProvider({ children }: { children: ReactNode }) {
   // ── Timer advance (interval complete) ────────────────────────────────────
   const advance = useCallback(async () => {
     const ts = await readTimerState();
+    const settingsMinutes = {
+      focusMinutes: appState.settings.focusMinutes,
+      shortMinutes: appState.settings.shortMinutes,
+      longMinutes: appState.settings.longMinutes,
+    };
 
     if (ts.mode === "focus") {
-      logMinutes(ts.focusMinutes);
+      logMinutes(settingsMinutes.focusMinutes);
       sessionStartRef.current = null;
 
       const completedRounds = ts.completedRounds + 1;
       const next: TimerState["mode"] =
-        completedRounds % ts.roundsBeforeLong === 0 ? "long" : "short";
+        completedRounds % appState.settings.roundsBeforeLong === 0 ? "long" : "short";
 
       const nextState = await writeTimerState({
         mode: next,
@@ -777,10 +799,12 @@ export function FocusProvider({ children }: { children: ReactNode }) {
       });
 
       setTimerStateLocal(nextState);
-      setRemaining(computeRemaining(nextState));
+      setRemaining(computeRemaining(nextState, settingsMinutes));
 
       if (appState.settings.autoStartNext) {
-        const breakMins = next === "long" ? ts.longMinutes : ts.shortMinutes;
+        const breakMins = next === "long"
+          ? settingsMinutes.longMinutes
+          : settingsMinutes.shortMinutes;
         const endsAt = Date.now() + breakMins * 60_000;
         const running = await writeTimerState({
           running: true,
@@ -788,7 +812,7 @@ export function FocusProvider({ children }: { children: ReactNode }) {
           pausedRemaining: null,
         });
         setTimerStateLocal(running);
-        setRemaining(computeRemaining(running));
+        setRemaining(computeRemaining(running, settingsMinutes));
       }
     } else {
       const nextState = await writeTimerState({
@@ -798,21 +822,28 @@ export function FocusProvider({ children }: { children: ReactNode }) {
         pausedRemaining: null,
       });
       setTimerStateLocal(nextState);
-      setRemaining(computeRemaining(nextState));
+      setRemaining(computeRemaining(nextState, settingsMinutes));
 
       if (appState.settings.autoStartNext) {
-        const endsAt = Date.now() + ts.focusMinutes * 60_000;
+        const endsAt = Date.now() + settingsMinutes.focusMinutes * 60_000;
         const running = await writeTimerState({
           running: true,
           endsAt,
           pausedRemaining: null,
         });
         setTimerStateLocal(running);
-        setRemaining(computeRemaining(running));
+        setRemaining(computeRemaining(running, settingsMinutes));
         sessionStartRef.current = Date.now();
       }
     }
-  }, [appState.settings.autoStartNext, logMinutes]);
+  }, [
+    appState.settings.autoStartNext,
+    appState.settings.roundsBeforeLong,
+    appState.settings.focusMinutes,
+    appState.settings.shortMinutes,
+    appState.settings.longMinutes,
+    logMinutes,
+  ]);
 
   // ── Merged state for consumers ────────────────────────────────────────────
   const state: State = useMemo(
@@ -820,8 +851,7 @@ export function FocusProvider({ children }: { children: ReactNode }) {
     [appState, timerState.completedRounds],
   );
 
-  const totalForMode = totalSecondsForMode({
-    ...timerState,
+  const totalForMode = totalSecondsForMode(timerState, {
     focusMinutes: appState.settings.focusMinutes,
     shortMinutes: appState.settings.shortMinutes,
     longMinutes: appState.settings.longMinutes,
@@ -851,10 +881,6 @@ export function FocusProvider({ children }: { children: ReactNode }) {
           running: true,
           endsAt,
           pausedRemaining: null,
-          focusMinutes: appState.settings.focusMinutes,
-          shortMinutes: appState.settings.shortMinutes,
-          longMinutes: appState.settings.longMinutes,
-          roundsBeforeLong: appState.settings.roundsBeforeLong,
         });
         setTimerStateLocal(next);
         if (timerState.mode === "focus") {
@@ -892,8 +918,7 @@ export function FocusProvider({ children }: { children: ReactNode }) {
         });
         setTimerStateLocal(next);
         setRemaining(
-          totalSecondsForMode({
-            ...next,
+          totalSecondsForMode(next, {
             focusMinutes: appState.settings.focusMinutes,
             shortMinutes: appState.settings.shortMinutes,
             longMinutes: appState.settings.longMinutes,
@@ -919,8 +944,7 @@ export function FocusProvider({ children }: { children: ReactNode }) {
         });
         setTimerStateLocal(next);
         setRemaining(
-          totalSecondsForMode({
-            ...next,
+          totalSecondsForMode(next, {
             focusMinutes: appState.settings.focusMinutes,
             shortMinutes: appState.settings.shortMinutes,
             longMinutes: appState.settings.longMinutes,

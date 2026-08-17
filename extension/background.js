@@ -143,9 +143,13 @@ async function setState(patch) {
 }
 
 function minutesFor(state, mode) {
-  if (mode === "focus") return state.focusMinutes;
-  if (mode === "short") return state.shortMinutes;
-  return state.longMinutes;
+  // The per-mode minutes are in appState.settings (per-user), not in
+  // timerState (device-shared). Reading them from the right place is
+  // what stops the "settings say 25, timer says 45" mismatch.
+  const settings = state.settings || {};
+  if (mode === "focus") return settings.focusMinutes ?? 25;
+  if (mode === "short") return settings.shortMinutes ?? 5;
+  return settings.longMinutes ?? 20;
 }
 
 async function broadcastState(state) {
@@ -232,12 +236,13 @@ async function stopTimer() {
 chrome.alarms.onAlarm.addListener(async (alarm) => {
   if (alarm.name !== "zhuoton-interval") return;
   const state = await getState();
+  const settings = state.settings || {};
   if (state.mode === "focus") {
     const key = new Date().toISOString().slice(0, 10);
     const history = { ...state.history };
-    history[key] = (history[key] || 0) + state.focusMinutes;
+    history[key] = (history[key] || 0) + (settings.focusMinutes ?? 25);
     const completedRounds = state.completedRounds + 1;
-    const next = completedRounds % state.roundsBeforeLong === 0 ? "long" : "short";
+    const next = completedRounds % (settings.roundsBeforeLong ?? 4) === 0 ? "long" : "short";
     await setState({ history, completedRounds, mode: next, running: false, endsAt: null });
   } else {
     await setState({ mode: "focus", running: false, endsAt: null });

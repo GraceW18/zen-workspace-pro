@@ -44,6 +44,8 @@
     'https://zhuoton.wge1600.workers.dev'
 
   const iframe = document.getElementById('app')
+  const openLink = document.getElementById('open')
+  if (openLink) openLink.href = APP_ORIGIN + '/app'
   if (!iframe) return
 
   // (1) Point the iframe at the webapp's /extension route.

@@ -267,9 +267,11 @@ export async function writeAppStateWithoutHistory(
 }
 
 /**
- * Wipe the AppState slot owned by `identity`. Called on sign-out to
- * guarantee the next session for that slot starts empty, and on
- * "Clear local data" in Settings.
+ * Wipe the AppState slot owned by `identity`. Used by an explicit
+ * "Clear local data" button in Settings — never called automatically
+ * on sign-out, because the user's data should be rehydrated on their
+ * next sign-in (the per-identity namespacing is what isolates them
+ * from other users, not a one-shot wipe).
  *
  * No-op for `anon` (nothing to clear).
  */
