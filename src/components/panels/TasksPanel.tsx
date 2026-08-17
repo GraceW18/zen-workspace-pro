@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
-import { Check, Plus, Tag, Trash2 } from "lucide-react";
-import { allTags, useFocus } from "@/lib/focus-store";
+import { Archive, ArchiveRestore, Check, ChevronDown, ChevronRight, Plus, Tag, Trash2, X } from "lucide-react";
+import { archivedTagsOrdered, liveTags, useFocus } from "@/lib/focus-store";
 import { cn } from "@/lib/utils";
 
 const SOURCE_LABEL: Record<string, string> = {
@@ -10,16 +10,61 @@ const SOURCE_LABEL: Record<string, string> = {
 };
 
 export function TasksPanel({ dense = false }: { dense?: boolean }) {
-  const { state, addTodo, toggleTodo, removeTodo, setActiveTaskId } = useFocus();
+  const {
+    state,
+    addTodo,
+    toggleTodo,
+    removeTodo,
+    setActiveTaskId,
+    archiveTodo,
+    restoreTodo,
+    archiveTag,
+    restoreTag,
+  } = useFocus();
   const [title, setTitle] = useState("");
   const [tagInput, setTagInput] = useState("");
   const [estimate, setEstimate] = useState(1);
   const [filter, setFilter] = useState<string | null>(null);
+  // The two "archive" disclosures default to collapsed so the
+  // main view stays clean. They remember their state for the
+  // session but not across reloads — that's fine, the data is
+  // what matters.
+  const [showArchivedTags, setShowArchivedTags] = useState(false);
+  const [showArchivedTasks, setShowArchivedTasks] = useState(false);
 
-  const tags = useMemo(() => allTags(state.todos), [state.todos]);
-  const visible = filter ? state.todos.filter((t) => t.tags.includes(filter)) : state.todos;
-  const open = visible.filter((t) => !t.done);
-  const done = visible.filter((t) => t.done);
+  // `liveTags` is the active filter row: everything EXCEPT the
+  // tags the user has archived. `allTags` is the full universe,
+  // used below to render the "archived" disclosure even when no
+  // active tasks carry the tag (still useful — the user just
+  // hid it last week and might want to bring it back).
+  const tags = useMemo(
+    () => liveTags(state.todos, state.archivedTags),
+    [state.todos, state.archivedTags],
+  );
+  const archivedTagList = useMemo(
+    () => archivedTagsOrdered(state.archivedTags),
+    [state.archivedTags],
+  );
+
+  // The active (non-archived) task universe, then the optional
+  // tag filter on top. We split it into open / done / archived
+  // *after* filtering so an archived task is never accidentally
+  // shown via a tag that hasn't been archived yet — if a task is
+  // archived, it's archived, period.
+  const filteredActive = filter
+    ? state.todos.filter((t) => t.tags.includes(filter))
+    : state.todos;
+  const open = filteredActive.filter((t) => !t.archivedAt && !t.done);
+  const done = filteredActive.filter((t) => !t.archivedAt && t.done);
+  const archived = useMemo(
+    () =>
+      state.todos
+        .filter((t) => t.archivedAt !== null)
+        // Newest archive first — the one the user is most likely
+        // to want to "oops-restore" sits at the top.
+        .sort((a, b) => (b.archivedAt ?? "").localeCompare(a.archivedAt ?? "")),
+    [state.todos],
+  );
 
   const submit = () => {
     const t = title.trim();
@@ -75,7 +120,7 @@ export function TasksPanel({ dense = false }: { dense?: boolean }) {
       </div>
 
       {tags.length > 0 && (
-        <div className="flex flex-wrap gap-1.5">
+        <div className="flex flex-wrap items-center gap-1.5">
           <button
             onClick={() => setFilter(null)}
             className={cn(
@@ -88,20 +133,90 @@ export function TasksPanel({ dense = false }: { dense?: boolean }) {
             All
           </button>
           {tags.map((t) => (
-            <button
+            // The tag chip doubles as the filter selector AND
+            // the "archive this tag" affordance — a small ×
+            // appears on hover. Matches the existing
+            // "trash-on-hover for tasks" pattern so muscle
+            // memory transfers.
+            <span
               key={t}
-              onClick={() => setFilter(t === filter ? null : t)}
               className={cn(
-                "flex items-center gap-1 rounded-full border px-2.5 py-1 text-[0.7rem] transition-colors",
+                "group inline-flex items-center rounded-full border transition-colors",
                 filter === t
                   ? "border-primary bg-primary/15 text-primary"
                   : "border-border text-muted-foreground hover:text-foreground",
               )}
             >
-              <Tag className="size-3" />
-              {t}
-            </button>
+              <button
+                onClick={() => setFilter(t === filter ? null : t)}
+                className="flex items-center gap-1 rounded-l-full py-1 pl-2.5 pr-1.5 text-[0.7rem]"
+              >
+                <Tag className="size-3" />
+                {t}
+              </button>
+              <button
+                // Stop propagation so clicking × doesn't also
+                // toggle the filter underneath it.
+                onClick={(e) => {
+                  e.stopPropagation();
+                  archiveTag(t);
+                  // If the user is currently filtering by
+                  // this tag, drop the filter so the row
+                  // doesn't suddenly look "broken" (chips
+                  // for the filter disappear with no visible
+                  // reason).
+                  if (filter === t) setFilter(null);
+                }}
+                aria-label={`Archive tag ${t}`}
+                title={`Archive "${t}" — hides it from the filter row`}
+                className="rounded-r-full px-1.5 py-1 text-muted-foreground/60 opacity-0 transition-opacity hover:text-destructive group-hover:opacity-100"
+              >
+                <X className="size-3" />
+              </button>
+            </span>
           ))}
+        </div>
+      )}
+
+      {/* Archived tags disclosure. Only renders if at least one
+          tag is archived — keeps the main view clean. The list
+          itself uses allTags() as a backup source so a tag that
+          no current task carries (but the user previously used
+          and archived) is still discoverable here for restore. */}
+      {archivedTagList.length > 0 && (
+        <div className="space-y-1.5">
+          <button
+            onClick={() => setShowArchivedTags((v) => !v)}
+            className="flex items-center gap-1.5 text-[0.68rem] uppercase tracking-[0.2em] text-muted-foreground hover:text-foreground"
+          >
+            {showArchivedTags ? (
+              <ChevronDown className="size-3" />
+            ) : (
+              <ChevronRight className="size-3" />
+            )}
+            Archived tags · {archivedTagList.length}
+          </button>
+          {showArchivedTags && (
+            <div className="flex flex-wrap gap-1.5">
+              {archivedTagList.map((t) => (
+                <span
+                  key={t}
+                  className="group inline-flex items-center gap-1 rounded-full border border-dashed border-border bg-surface/50 px-2.5 py-1 text-[0.7rem] text-muted-foreground"
+                >
+                  <Tag className="size-3" />
+                  {t}
+                  <button
+                    onClick={() => restoreTag(t)}
+                    aria-label={`Restore tag ${t}`}
+                    title={`Restore "${t}" to the filter row`}
+                    className="ml-0.5 rounded-full p-0.5 text-muted-foreground/60 hover:text-primary"
+                  >
+                    <ArchiveRestore className="size-3" />
+                  </button>
+                </span>
+              ))}
+            </div>
+          )}
         </div>
       )}
 
@@ -124,12 +239,37 @@ export function TasksPanel({ dense = false }: { dense?: boolean }) {
                 {t.title}
               </button>
               <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[0.68rem] text-muted-foreground">
-                <span>{"·".repeat(0)}{t.estimate}×25m</span>
-                {t.tags.map((tag) => (
-                  <span key={tag} className="rounded-full bg-accent px-1.5 py-0.5">
-                    {tag}
-                  </span>
-                ))}
+                {/* The estimated-time display. Note the use of
+                    `focusMinutesAtCreation` (snapshot at creation)
+                    rather than the live `settings.focusMinutes` —
+                    this is the whole point of feature 1, see the
+                    Todo type comment for the reasoning. */}
+                <span>
+                  {t.estimate}×{t.focusMinutesAtCreation}m
+                </span>
+                {t.tags.map((tag) => {
+                  // Dim a tag chip if the tag has been
+                  // archived — the task still carries the
+                  // tag (we don't strip it), but the user
+                  // has chosen to stop filtering by it, so
+                  // a hint of "this is hidden" helps
+                  // disambiguate "why doesn't this filter
+                  // work?" moments.
+                  const isArchived = state.archivedTags.includes(tag);
+                  return (
+                    <span
+                      key={tag}
+                      className={cn(
+                        "rounded-full px-1.5 py-0.5",
+                        isArchived
+                          ? "border border-dashed border-border/60 bg-transparent text-muted-foreground/60 line-through decoration-muted-foreground/40"
+                          : "bg-accent",
+                      )}
+                    >
+                      {tag}
+                    </span>
+                  );
+                })}
                 {t.source && t.source !== "local" && (
                   <span className="rounded-full border border-primary/40 px-1.5 py-0.5 text-primary">
                     {SOURCE_LABEL[t.source]}
@@ -156,12 +296,12 @@ export function TasksPanel({ dense = false }: { dense?: boolean }) {
       {done.length > 0 && (
         <div className="space-y-1.5">
           <p className="text-[0.7rem] uppercase tracking-[0.2em] text-muted-foreground">
-            Done today · {done.length}
+            Done · {done.length}
           </p>
           {done.map((t) => (
             <div
               key={t.id}
-              className="flex items-center gap-3 rounded-lg px-3 py-2 text-sm text-muted-foreground"
+              className="group flex items-center gap-3 rounded-lg px-3 py-2 text-sm text-muted-foreground"
             >
               <button
                 onClick={() => toggleTodo(t.id)}
@@ -170,9 +310,80 @@ export function TasksPanel({ dense = false }: { dense?: boolean }) {
               >
                 <Check className="size-3" />
               </button>
-              <span className="truncate line-through">{t.title}</span>
+              <span className="min-w-0 flex-1 truncate line-through">{t.title}</span>
+              <span className="text-[0.68rem] text-muted-foreground/60">
+                {t.estimate}×{t.focusMinutesAtCreation}m
+              </span>
+              {/* Archive affordance for completed tasks.
+                  Sits next to the row, hover-revealed, with
+                  a tooltip explaining what archive does.
+                  This is the "I'm done with this; keep the
+                  record but get it out of my face" action
+                  — distinct from permanent delete
+                  (Trash2) which would also be available
+                  in the archived list if desired. */}
+              <button
+                onClick={() => archiveTodo(t.id)}
+                className="opacity-0 transition-opacity group-hover:opacity-100"
+                aria-label={`Archive ${t.title}`}
+                title="Archive — hides from the active list; you can restore it later"
+              >
+                <Archive className="size-3.5 text-muted-foreground hover:text-foreground" />
+              </button>
             </div>
           ))}
+        </div>
+      )}
+
+      {/* Archived tasks disclosure. Same collapsible pattern as
+          the archived tags — out of the way by default,
+          available when needed. The list shows newest-archived
+          first (computed in the `archived` useMemo above). */}
+      {archived.length > 0 && (
+        <div className="space-y-1.5">
+          <button
+            onClick={() => setShowArchivedTasks((v) => !v)}
+            className="flex items-center gap-1.5 text-[0.7rem] uppercase tracking-[0.2em] text-muted-foreground hover:text-foreground"
+          >
+            {showArchivedTasks ? (
+              <ChevronDown className="size-3" />
+            ) : (
+              <ChevronRight className="size-3" />
+            )}
+            Archived · {archived.length}
+          </button>
+          {showArchivedTasks && (
+            <ul className="space-y-1.5">
+              {archived.map((t) => (
+                <li
+                  key={t.id}
+                  className="group flex items-center gap-3 rounded-lg border border-dashed border-border/70 bg-surface/40 px-3 py-2 text-sm text-muted-foreground"
+                >
+                  <Archive className="size-3.5 shrink-0 text-muted-foreground/60" />
+                  <span className="min-w-0 flex-1 truncate">{t.title}</span>
+                  <span className="text-[0.68rem] text-muted-foreground/60">
+                    {t.estimate}×{t.focusMinutesAtCreation}m
+                  </span>
+                  <button
+                    onClick={() => restoreTodo(t.id)}
+                    className="opacity-0 transition-opacity group-hover:opacity-100"
+                    aria-label={`Restore ${t.title}`}
+                    title="Restore — moves the task back to Done"
+                  >
+                    <ArchiveRestore className="size-3.5 text-muted-foreground hover:text-primary" />
+                  </button>
+                  <button
+                    onClick={() => removeTodo(t.id)}
+                    className="opacity-0 transition-opacity group-hover:opacity-100"
+                    aria-label={`Delete ${t.title} permanently`}
+                    title="Delete permanently"
+                  >
+                    <Trash2 className="size-3.5 text-muted-foreground hover:text-destructive" />
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
         </div>
       )}
     </div>

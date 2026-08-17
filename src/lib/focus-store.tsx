@@ -109,7 +109,31 @@ export type Todo = {
   done: boolean;
   tags: string[];
   createdAt: string;
-  estimate: number;
+  /**
+   * Snapshot of `settings.focusMinutes` at the moment this task was
+   * created. The display of the task's estimated time is
+   * `${estimate}×${focusMinutesAtCreation}m` — we keep the snapshot
+   * (rather than reading the live `settings.focusMinutes` at render
+   * time) so a task created under a 45-min rhythm still says "45m"
+   * if the user later changes their focus to 25 or 60. A 2-pomodoro
+   * task is always 2 × (whatever focus was at creation), not 2 ×
+   * (whatever focus is now).
+   *
+   * Older stored tasks (pre-this-field) are backfilled to 25 in
+   * hydrateAppState so the display never has to defend against
+   * `undefined`. The original default is the safest historical
+   * value to fall back to.
+   */
+  focusMinutesAtCreation: number;
+  /**
+   * ISO timestamp of when the task was archived, or null if it's
+   * still in the active list. An archived task is hidden from both
+   * the open and done lists and moved to the "Archived" collapsible
+   * at the bottom of the panel. It can be restored (clears this
+   * field, putting it back in the done list if `done` is true) or
+   * permanently deleted via the existing `removeTodo` action.
+   */
+  archivedAt: string | null;
   source?: "local" | "obsidian" | "notion";
 };
 
@@ -169,6 +193,18 @@ type AppState = {
   history: Record<string, number>;
   background: string | null;
   integrations: Integrations;
+  /**
+   * Names of tags the user has hidden from the active filter row.
+   * Archiving a tag does NOT remove it from any task — tasks that
+   * still carry the tag keep it (and still display it in the task
+   * chip row), it just no longer appears in the clickable filter
+   * chips at the top of the Tasks panel. Restoring a tag makes it
+   * filterable again. This shape is an array (not a Set) because
+   * it round-trips through chrome.storage / fetch JSON, and arrays
+   * preserve insertion order which is nice for the "show archived"
+   * disclosure (most-recently-archived first).
+   */
+  archivedTags: string[];
 };
 
 type State = AppState & {
@@ -216,6 +252,7 @@ const initialAppState: AppState = {
     google: { connected: false, status: "disconnected" },
     vault: { connected: false, status: "disconnected", provider: "obsidian" },
   },
+  archivedTags: [],
 };
 
 type Ctx = {
@@ -238,6 +275,27 @@ type Ctx = {
   addTodo: (title: string, tags: string[], estimate: number) => void;
   toggleTodo: (id: string) => void;
   removeTodo: (id: string) => void;
+  /**
+   * Move a task to the archive. Sets `archivedAt` to the current
+   * time; the task disappears from the open list (and from the
+   * done list, if it was already completed). To reverse, call
+   * `restoreTodo(id)` — that clears `archivedAt` and the task
+   * reappears in the done list if it was done, or the open list
+   * otherwise. Use `removeTodo(id)` for permanent deletion.
+   */
+  archiveTodo: (id: string) => void;
+  /** Clear `archivedAt` so the task reappears in its previous slot. */
+  restoreTodo: (id: string) => void;
+  /**
+   * Hide a tag from the active filter row. Does NOT remove the tag
+   * from any task — chips on existing tasks keep showing the tag
+   * (so the user still knows which tasks belong to a project
+   * they've chosen to stop filtering by). Pass the same name to
+   * `restoreTag` to bring it back.
+   */
+  archiveTag: (name: string) => void;
+  /** Remove a tag from the archived list so it shows in filters again. */
+  restoreTag: (name: string) => void;
   addBlocked: (host: string) => void;
   toggleBlocked: (id: string) => void;
   setStrict: (id: string, strict: boolean) => void;
@@ -969,8 +1027,14 @@ export function FocusProvider({ children }: { children: ReactNode }) {
               title,
               tags,
               estimate,
+              // Snapshot the user's current focus length so the
+              // estimated-time display stays stable even if they
+              // later retune their Pomodoro rhythm. See Todo type
+              // comment for the reasoning.
+              focusMinutesAtCreation: s.settings.focusMinutes,
               done: false,
               createdAt: iso(new Date()),
+              archivedAt: null,
               source: "local" as const,
             },
             ...s.todos,
@@ -985,6 +1049,52 @@ export function FocusProvider({ children }: { children: ReactNode }) {
 
       removeTodo: (id) =>
         setAppState((s) => ({ ...s, todos: s.todos.filter((t) => t.id !== id) })),
+
+      archiveTodo: (id) =>
+        setAppState((s) => ({
+          ...s,
+          // Stamp `archivedAt` only if the task isn't already
+          // archived — re-archiving would otherwise reset the
+          // timestamp and make "most recently archived" sorting
+          // (used by the archived list) jump around unexpectedly.
+          todos: s.todos.map((t) =>
+            t.id === id && t.archivedAt === null
+              ? { ...t, archivedAt: iso(new Date()) }
+              : t,
+          ),
+        })),
+
+      restoreTodo: (id) =>
+        setAppState((s) => ({
+          ...s,
+          todos: s.todos.map((t) =>
+            t.id === id ? { ...t, archivedAt: null } : t,
+          ),
+        })),
+
+      archiveTag: (name) =>
+        setAppState((s) => {
+          // Normalise: archive uses the same lowercased form that
+          // addTodo already coerces tags into, so a user clicking
+          // "archive" on a chip and a tag-typed-then-archived
+          // never drift apart on casing. We dedupe (Set) and
+          // skip-if-already-archived to make repeated calls
+          // idempotent.
+          const key = name.trim().toLowerCase();
+          if (!key) return s;
+          if (s.archivedTags.includes(key)) return s;
+          return { ...s, archivedTags: [...s.archivedTags, key] };
+        }),
+
+      restoreTag: (name) =>
+        setAppState((s) => {
+          const key = name.trim().toLowerCase();
+          if (!s.archivedTags.includes(key)) return s;
+          return {
+            ...s,
+            archivedTags: s.archivedTags.filter((t) => t !== key),
+          };
+        }),
 
       addBlocked: (host) =>
         setAppState((s) => ({
@@ -1068,3 +1178,30 @@ export function fmt(seconds: number) {
 
 export const allTags = (todos: Todo[]) =>
   Array.from(new Set(todos.flatMap((t) => t.tags))).sort();
+
+/**
+ * Like `allTags`, but also excludes any tag the user has archived.
+ * The Tasks panel uses this for the active filter row so an
+ * archived tag doesn't take up a chip slot while still being
+ * available to filter by (it isn't — by design; restore it first
+ * if you want to filter by it again). Sorted alphabetically to
+ * match `allTags` so the filter row stays stable.
+ */
+export const liveTags = (todos: Todo[], archivedTags: string[] = []) => {
+  if (archivedTags.length === 0) return allTags(todos);
+  const blocked = new Set(archivedTags);
+  return Array.from(
+    new Set(todos.flatMap((t) => t.tags).filter((t) => !blocked.has(t))),
+  ).sort();
+};
+
+/**
+ * Tags the user has archived, sorted most-recently-archived first.
+ * This is the ordering the "Archived tags" disclosure in the
+ * Tasks panel uses — freshest archives appear at the top so the
+ * most likely "oops, restore that" case is one click away. The
+ * `archivedTags` list is maintained in append-on-archive order,
+ * so we reverse it here.
+ */
+export const archivedTagsOrdered = (archivedTags: string[]) =>
+  [...archivedTags].reverse();

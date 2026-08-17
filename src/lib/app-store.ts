@@ -56,6 +56,20 @@ export interface AppState {
     tags: string[];
     createdAt: string;
     estimate: number;
+    /**
+     * Snapshot of `settings.focusMinutes` at the moment the task
+     * was created. See the Todo type comment in focus-store.tsx
+     * for the full rationale (stable display across future
+     * Pomodoro retunes). Pre-this-field tasks are backfilled to 25
+     * in hydrateAppState.
+     */
+    focusMinutesAtCreation: number;
+    /**
+     * ISO timestamp of when the task was archived, or null if it
+     * is in the active list. Pre-this-field tasks are backfilled
+     * to null in hydrateAppState.
+     */
+    archivedAt: string | null;
     source?: "local" | "obsidian" | "notion";
   }[];
   notes: {
@@ -75,6 +89,12 @@ export interface AppState {
     calendarId?: string;
   }[];
   background: string | null;
+  /**
+   * Tags the user has hidden from the active filter row. Pre-
+   * this-field storage is backfilled to [] in hydrateAppState.
+   * See focus-store.tsx AppState for the full rationale.
+   */
+  archivedTags: string[];
   integrations: {
     google: {
       connected: boolean;
@@ -394,6 +414,22 @@ export function hydrateAppState(stored: AppState | null): AppState {
       blockDuringFocusOnly:
         stored.blockDuringFocusOnly ?? stored.settings?.blockDuringFocusOnly ?? true,
     },
+    // Schema-version backfill for fields added after the user's last
+    // write. Any todo missing `focusMinutesAtCreation` or
+    // `archivedAt` is from before those fields existed; we fill them
+    // here so the Tasks panel never has to defend against undefined
+    // at the use site. The 25-min fallback is the original default
+    // focus length — the safest historical value to assume.
+    todos: (stored.todos ?? []).map((t) => ({
+      ...t,
+      focusMinutesAtCreation: t.focusMinutesAtCreation ?? 25,
+      archivedAt: t.archivedAt ?? null,
+    })),
+    // archivedTags is a new top-level field; pre-existing storage
+    // has no entry for it, so default to []. `archivedTags` lives
+    // on AppState (not per-todo) so a single `?? []` covers the
+    // whole list.
+    archivedTags: stored.archivedTags ?? [],
     history: stored.history ?? {},
     background: stored.background ?? null,
     integrations: {
