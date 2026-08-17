@@ -91,7 +91,16 @@ function WebApp() {
         </>
       )}
 
-      <div className="mx-auto flex min-h-screen max-w-[1500px]">
+      {/* No `mx-auto` / `max-w-[1500px]` here on purpose: those used to
+          center the sidebar+main row, which on wide viewports left an
+          equal gutter on both sides of the sidebar and made it look
+          like the tab bar was floating away from the screen edge.
+          Now the row fills the full viewport width — the 228px
+          <aside> below goes flush against the left edge, and the
+          <main> simply takes whatever horizontal space is left. The
+          inner panel grid (xl:grid-cols-3) and the px-8 on <main>
+          keep the cards readable without forcing an outer cap. */}
+      <div className="flex min-h-screen w-full">
         <aside className="sticky top-0 hidden h-screen w-[228px] shrink-0 flex-col border-r border-border/70 bg-sidebar/70 px-3 py-5 backdrop-blur md:flex">
           <Link to="/" className="mb-6 flex items-center gap-2 px-2">
             <ZhuotonLogo size={28} />
