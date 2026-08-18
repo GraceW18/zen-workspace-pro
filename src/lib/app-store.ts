@@ -95,6 +95,15 @@ export interface AppState {
    * See focus-store.tsx AppState for the full rationale.
    */
   archivedTags: string[];
+  /**
+   * The id of the todo currently selected in the Timer panel's
+   * "Working on" dropdown. Persisted so the selection survives
+   * panel switches, page refreshes, and the extension popup
+   * closing + reopening. Pre-this-field storage is backfilled to
+   * null in hydrateAppState (old behaviour: local useState,
+   * defaulted to null on every mount).
+   */
+  activeTaskId: string | null;
   integrations: {
     google: {
       connected: boolean;
@@ -430,6 +439,13 @@ export function hydrateAppState(stored: AppState | null): AppState {
     // on AppState (not per-todo) so a single `?? []` covers the
     // whole list.
     archivedTags: stored.archivedTags ?? [],
+    // activeTaskId used to be a local useState in the FocusProvider
+    // (defaulted to null on mount); promoting it to a persisted
+    // field means old storage has no entry. Backfill to null so
+    // the Timer panel starts with "Nothing selected" — same as the
+    // pre-change behaviour — instead of crashing on an undefined
+    // read.
+    activeTaskId: stored.activeTaskId ?? null,
     history: stored.history ?? {},
     background: stored.background ?? null,
     integrations: {

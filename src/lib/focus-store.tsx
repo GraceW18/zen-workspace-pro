@@ -205,6 +205,25 @@ type AppState = {
    * disclosure (most-recently-archived first).
    */
   archivedTags: string[];
+  /**
+   * The id of the todo currently selected in the Timer panel's
+   * "Working on" dropdown. Persisted on AppState (not as a local
+   * useState) so the selection survives every event that
+   * previously reset it: panel switches, page refreshes, sign-out
+   * → sign-in, and reopening the extension popup after closing
+   * it. The Timer panel previously used a useState that the
+   * provider would drop on remount, which is why "go to another
+   * panel and come back" or "close the popup" was losing the
+   * selection — see the FocusProvider init below for the seed
+   * from this field.
+   *
+   * Stored as a bare id (not the full task object) so deleting or
+   * archiving the task automatically invalidates the selection
+   * (the lookup `todos.find(t => t.id === activeTaskId)` returns
+   * undefined and the UI falls back to "Nothing selected"). No
+   * explicit cleanup needed when a task is removed/archived.
+   */
+  activeTaskId: string | null;
 };
 
 type State = AppState & {
@@ -253,6 +272,7 @@ const initialAppState: AppState = {
     vault: { connected: false, status: "disconnected", provider: "obsidian" },
   },
   archivedTags: [],
+  activeTaskId: null,
 };
 
 type Ctx = {
@@ -327,7 +347,20 @@ export function FocusProvider({ children }: { children: ReactNode }) {
   const [appHydrated, setAppHydrated] = useState(false);
   const [timerState, setTimerStateLocal] = useState<TimerState>(TIMER_DEFAULTS);
   const [remaining, setRemaining] = useState<number>(initialAppState.settings.focusMinutes * 60);
-  const [activeTaskId, setActiveTaskId] = useState<string | null>(null);
+  // activeTaskId is no longer a local useState — it lives on
+  // appState.activeTaskId so the "Working on" selection survives
+  // panel switches, page refreshes, and the extension popup being
+  // closed and reopened. See the AppState.activeTaskId field
+  // comment for the full rationale. The setter writes through to
+  // appState (which auto-persists) instead of a local useState.
+  const activeTaskId = appState.activeTaskId;
+  const setActiveTaskId = useCallback((id: string | null) => {
+    // Normalise: a "" value from a <select> onChange becomes null
+    // so "Nothing selected" is genuinely "nothing", not "empty
+    // string id that won't match any todo".
+    const next = id === "" ? null : id;
+    setAppState((s) => (s.activeTaskId === next ? s : { ...s, activeTaskId: next }));
+  }, []);
   const sessionStartRef = useRef<number | null>(null);
   const authChannelRef = useRef<BroadcastChannel | null>(null);
 
