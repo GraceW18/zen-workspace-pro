@@ -64,8 +64,16 @@ export class GoogleAuthError extends Error {
   // "consent-declined" — user closed/cancelled the consent screen
   // "token-expired"    — had a token, API rejected it with 401 and
   //                        chrome-side silent refresh didn't recover it
+  // "forbidden"        — token is valid but doesn't carry the
+  //                        scope this request needs (HTTP 403). The
+  //                        user previously connected under an
+  //                        older scope set; they need to disconnect
+  //                        and reconnect so Chrome re-consents with
+  //                        the current scopes. Distinct from
+  //                        "token-expired" because the token IS
+  //                        valid — just under-privileged.
   // "network"          — request itself failed (offline, DNS, etc.)
-  kind: "no-identity-api" | "consent-declined" | "token-expired" | "network";
+  kind: "no-identity-api" | "consent-declined" | "token-expired" | "forbidden" | "network";
   constructor(kind: GoogleAuthError["kind"], message: string) {
     super(message);
     this.kind = kind;
@@ -452,6 +460,19 @@ async function authedFetch(
     }
     throw new GoogleAuthError("token-expired", "Google rejected the stored token (401).");
   }
+  if (res.status === 403) {
+    // Token is valid but doesn't carry the scope this call needs —
+    // almost always because the user connected under an older
+    // scope set (e.g. only calendar.readonly) and the new code
+    // path requires calendar.events. Don't clear the cached
+    // token here: the token is still good for the read-side
+    // paths. The fix is on the user side: disconnect +
+    // reconnect so Chrome re-consents with the current scopes.
+    throw new GoogleAuthError(
+      "forbidden",
+      "Google rejected the request (403) — the cached token is missing a required scope. Disconnect and reconnect Google from the Integrations panel to grant calendar.events.",
+    );
+  }
   if (!res.ok) {
     throw new GoogleAuthError("network", `Google Calendar API returned ${res.status}.`);
   }
@@ -602,4 +623,45 @@ function nextRoundHour(d: Date): Date {
   r.setMinutes(0, 0, 0);
   r.setHours(r.getHours() + 1);
   return r;
+}
+
+/** PATCH a single existing calendar event in place. Used by:
+ *
+ *   - the Tasks panel's InlineNumber, when the user retunes the
+ *     focus-minutes value of a task that's already on the
+ *     calendar (start stays, end = start + new duration);
+ *   - the Calendar panel's inline time editor, when the user
+ *     changes the start or end of a task-event (or both);
+ *   - any future "rename a task on the calendar" affordance.
+ *
+ *  Only the fields present in `patch` are sent — omitted fields
+ *  are left untouched on the server, which is what makes "edit
+ *  just the end time" a one-line call. Times are sent as
+ *  ISO 8601 with timezone (the same `dateTime` shape the rest of
+ *  the write path uses), so Google interprets them in the
+ *  calendar's local timezone rather than UTC — matches what the
+ *  user sees in the Calendar UI. */
+export async function updateTaskEvent(
+  token: string,
+  calendarId: string,
+  eventId: string,
+  patch: {
+    start?: string;
+    end?: string;
+    summary?: string;
+  },
+): Promise<void> {
+  const body: Record<string, unknown> = {};
+  if (patch.summary !== undefined) body.summary = patch.summary;
+  if (patch.start !== undefined) body.start = { dateTime: patch.start };
+  if (patch.end !== undefined) body.end = { dateTime: patch.end };
+  // Nothing to send — treat as a no-op rather than a 400 from
+  // Google for "empty PATCH". A 0-field PATCH is meaningless and
+  // shouldn't cost a network round-trip.
+  if (Object.keys(body).length === 0) return;
+  await authedFetch(
+    `${EVENTS_URL(calendarId)}/${encodeURIComponent(eventId)}`,
+    token,
+    { method: "PATCH", body: JSON.stringify(body) },
+  );
 }

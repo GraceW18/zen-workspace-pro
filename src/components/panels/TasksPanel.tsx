@@ -3,7 +3,7 @@ import { Archive, ArchiveRestore, CalendarPlus, Check, ChevronDown, ChevronRight
 import { archivedTagsOrdered, liveTags, useFocus } from "@/lib/focus-store";
 import { cn } from "@/lib/utils";
 import { InlineNumber } from "@/components/ui/inline-number";
-import { syncTasksToGoogleCalendar, listCalendars, getSilentToken, GoogleAuthError } from "@/lib/google-calendar";
+import { syncTasksToGoogleCalendar, listCalendars, getSilentToken, GoogleAuthError, updateTaskEvent } from "@/lib/google-calendar";
 
 const SOURCE_LABEL: Record<string, string> = {
   obsidian: "Obsidian",
@@ -19,6 +19,7 @@ export function TasksPanel({ dense = false }: { dense?: boolean }) {
     removeTodo,
     updateTodo,
     setActiveTaskId,
+    setEvents,
     archiveTodo,
     restoreTodo,
     archiveTag,
@@ -102,12 +103,80 @@ export function TasksPanel({ dense = false }: { dense?: boolean }) {
     setEstimate(1);
   };
 
-  // Lazy-load the user's calendar list the first time they
-  // open the panel with Google connected. The list rarely
-  // changes, so we cache for the session rather than
-  // re-fetching on every sync. If the list comes back empty
-  // (or the call fails), we just default the picker to
-  // "primary" — sync still works.
+  // When the user retunes the focus-minutes value of a task
+  // that's already on Google Calendar, also update the
+  // matching event so the calendar reflects the new total
+  // duration. Best-effort: if the calendar call fails
+  // (offline, scope missing, event outside the cached
+  // window, etc.) we surface a non-blocking error and
+  // leave the local save as the source of truth. The
+  // user can re-sync later to catch the calendar up.
+  const propagateDurationToCalendar = async (
+    taskId: string,
+    newFocusMinutes: number,
+  ) => {
+    const task = state.todos.find((t) => t.id === taskId);
+    if (!task || !task.calendarEventId || !task.calendarEventCalendarId) {
+      // Not synced to the calendar — nothing to propagate.
+      return;
+    }
+    // The anchor (start time) lives on the todo itself so
+    // this works even when the event has scrolled out of
+    // the Calendar panel's 7-day cache window. We fall back
+    // to looking it up in state.events as a safety net, in
+    // case the todo's stored start is missing for an
+    // older record.
+    const startIso =
+      task.calendarEventStart ??
+      state.events.find((e) => e.id === task.calendarEventId)?.start;
+    if (!startIso) {
+      // No anchor known — can't compute the new end. The
+      // local save still landed; the calendar will be
+      // resynced on the user's next "Sync to Google
+      // Calendar" click.
+      return;
+    }
+    const newEnd = new Date(
+      new Date(startIso).getTime() +
+        Math.max(5, task.estimate * newFocusMinutes) * 60_000,
+    ).toISOString();
+    try {
+      const token = await getSilentToken();
+      if (!token) return;
+      await updateTaskEvent(
+        token,
+        task.calendarEventCalendarId,
+        task.calendarEventId,
+        { end: newEnd },
+      );
+      // Mirror the new end into the in-memory event cache
+      // so the Calendar panel re-renders without a
+      // refetch. We only touch events that match by id —
+      // other events in the cache are unrelated.
+      // (Done via setEvents on the next line.)
+      setEvents(
+        state.events.map((e) =>
+          e.id === task.calendarEventId ? { ...e, end: newEnd } : e,
+        ),
+      );
+    } catch (e) {
+      // Mirror the same error-shape the Sync button uses
+      // so the message style is consistent. We don't
+      // re-throw — the local save already happened and
+      // the user's typing is the priority.
+      const msg =
+        e instanceof GoogleAuthError
+          ? e.kind === "token-expired"
+            ? "Google session expired — reconnect from the Integrations panel."
+            : e.kind === "forbidden"
+              ? "Calendar write failed: your Google connection needs the write scope. Reconnect from the Integrations panel."
+              : e.kind === "no-identity-api"
+                ? "Calendar update needs the installed extension."
+                : "Couldn't reach Google to update the calendar event."
+          : "Calendar update failed — your local save is intact.";
+      setSyncError(msg);
+    }
+  };
   const ensureCalendarList = async () => {
     if (calendars.length > 0) return;
     const token = await getSilentToken().catch(() => null);
@@ -150,19 +219,24 @@ export function TasksPanel({ dense = false }: { dense?: boolean }) {
           ...(t.calendarEventCalendarId
             ? { existingCalendarId: t.calendarEventCalendarId }
             : {}),
+          // If we already have a start time on the todo
+          // (from a previous sync, possibly with a
+          // user-customized time via the Calendar panel),
+          // pass it through so the re-sync PATCHes the
+          // event at the same anchor instead of resetting
+          // to "next round hour".
+          ...(t.calendarEventStart ? { start: t.calendarEventStart } : {}),
         })),
       );
-      // Stamp the new event id + calendar id back onto each
-      // todo so the next sync PATCHes in place rather than
-      // POSTing duplicates. Done one-at-a-time rather than
-      // a single setAppState because updateTodo is the
-      // single-writer (consistent with the rest of the
-      // store) and the per-task failures surface cleaner
-      // (each setAppState is a successful individual write).
+      // Stamp the new event id + calendar id + start time
+      // back onto each todo so the next sync (or any
+      // off-window update) can find the event's anchor
+      // without having to re-fetch it.
       results.forEach((r) => {
         updateTodo(r.taskId, {
           calendarEventId: r.eventId,
           calendarEventCalendarId: r.calendarId,
+          calendarEventStart: r.start,
         });
       });
       const created = results.filter((r) => r.kind === "created").length;
@@ -180,9 +254,15 @@ export function TasksPanel({ dense = false }: { dense?: boolean }) {
       const msg = e instanceof GoogleAuthError
         ? e.kind === "token-expired"
           ? "Google session expired — reconnect from the Integrations panel."
-          : e.kind === "no-identity-api"
-            ? "Google sign-in needs the installed extension."
-            : "Couldn't reach Google. Check your connection and try again."
+          : e.kind === "forbidden"
+            // 403 with a still-valid token = the cached grant
+            // is missing calendar.events. The fix is always
+            // the same: re-consent. Surface it directly so the
+            // user doesn't think it's a network blip.
+            ? "Your Google connection doesn't include write access. Disconnect and reconnect in the Integrations panel to grant it."
+            : e.kind === "no-identity-api"
+              ? "Google sign-in needs the installed extension."
+              : "Couldn't reach Google. Check your connection and try again."
         : e instanceof Error
           ? e.message
           : "Sync failed.";
@@ -431,7 +511,19 @@ export function TasksPanel({ dense = false }: { dense?: boolean }) {
                     value={t.focusMinutesAtCreation}
                     min={1}
                     max={240}
-                    onCommit={(v) => updateTodo(t.id, { focusMinutesAtCreation: v })}
+                    onCommit={(v) => {
+                      // Save locally first so the UI never
+                      // lags behind the user's typing — the
+                      // calendar PATCH is best-effort and
+                      // shouldn't block the local commit on a
+                      // slow network. After the local save
+                      // we attempt the Google update; if it
+                      // fails, we surface a non-blocking
+                      // error so the user knows the calendar
+                      // didn't follow.
+                      updateTodo(t.id, { focusMinutesAtCreation: v });
+                      void propagateDurationToCalendar(t.id, v);
+                    }}
                     ariaLabel={`Edit focus minutes (currently ${t.focusMinutesAtCreation})`}
                   />
                   <span>m</span>

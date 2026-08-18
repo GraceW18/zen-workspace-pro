@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { AlertTriangle, CalendarDays, Link2, Loader2, MapPin } from "lucide-react";
+import { AlertTriangle, CalendarDays, Link2, Loader2, MapPin, Pencil } from "lucide-react";
 import { useFocus } from "@/lib/focus-store";
 import { cn } from "@/lib/utils";
 import {
@@ -9,6 +9,7 @@ import {
   getSilentToken,
   listCalendars,
   GoogleAuthError,
+  updateTaskEvent,
 } from "@/lib/google-calendar";
 
 // PRD §8.3 — "Calendar data is cached locally with a TTL and refreshed
@@ -39,11 +40,51 @@ function timeLabel(iso: string) {
   return new Date(iso).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
 }
 
+/** Format a Date as "HH:MM" in the user's local timezone — the
+ *  shape <input type="time"> expects. Kept local to this file
+ *  because no other panel needs the same exact format. */
+function toLocalTimeInput(d: Date): string {
+  const h = String(d.getHours()).padStart(2, "0");
+  const m = String(d.getMinutes()).padStart(2, "0");
+  return `${h}:${m}`;
+}
+
+/** Combine a calendar day (year/month/day) with a "HH:MM"
+ *  user-entered time, returning an ISO string in the user's
+ *  local timezone. We do this rather than storing the
+ *  user-entered time as a raw ISO so DST transitions on the
+ *  chosen day don't silently shift the event by an hour. The
+ *  Date constructor interprets the YYYY-MM-DDTHH:MM string
+ *  as local time, which is what we want for a calendar event
+ *  the user thinks of as "3 PM on this day". */
+function combineDateAndTime(day: Date, hhmm: string): string {
+  const y = day.getFullYear();
+  const mo = String(day.getMonth() + 1).padStart(2, "0");
+  const d = String(day.getDate()).padStart(2, "0");
+  const [h, m] = hhmm.split(":");
+  return new Date(`${y}-${mo}-${d}T${h}:${m}:00`).toISOString();
+}
+
 export function CalendarPanel({ dense = false }: { dense?: boolean }) {
-  const { state, setIntegrations, setEvents } = useFocus();
+  const { state, setIntegrations, setEvents, updateTodo } = useFocus();
+  // Local alias so saveEditEvent can write to the todo
+  // without re-importing the whole useFocus destructure into
+  // its closure. Same function, different name.
+  const todoPatch = updateTodo;
   const [offset, setOffset] = useState(0);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // Per-event edit state for the inline time editor. Keyed by
+  // event id so multiple events on the same day can each be in
+  // their own edit state without interfering. The values are
+  // "HH:MM" strings (the format <input type="time"> gives us);
+  // they get combined with the event's calendar-day to produce
+  // a full ISO timestamp on save.
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [editStart, setEditStart] = useState("");
+  const [editEnd, setEditEnd] = useState("");
+  const [editError, setEditError] = useState<string | null>(null);
+  const [editBusy, setEditBusy] = useState(false);
 
   const google = state.integrations?.google;
   const googleExpired = google?.status === "expired";
@@ -225,10 +266,117 @@ export function CalendarPanel({ dense = false }: { dense?: boolean }) {
     })
     .sort((a, b) => +new Date(a.start) - +new Date(b.start));
 
+  // Map event.id -> matching todo, so each event card can tell
+  // whether it's a "Zhuoton task" (editable) or a plain Google
+  // event (read-only). Built once per state change rather than
+  // doing an O(n*m) find() inside the events.map below.
+  const todoByEventId = useMemo(() => {
+    const m = new Map<string, (typeof state.todos)[number]>();
+    for (const t of state.todos) {
+      if (t.calendarEventId) m.set(t.calendarEventId, t);
+    }
+    return m;
+  }, [state.todos]);
+
   const busyMinutes = events.reduce(
     (acc, e) => acc + (+new Date(e.end) - +new Date(e.start)) / 60000,
     0,
   );
+
+  // Open the inline editor for a task-event. Pre-fills the
+  // start/end inputs with the event's current local times.
+  // We pull the HH:MM straight from the ISO string so the
+  // displayed value matches what the user sees in the
+  // "3:00 PM – 4:00 PM" line below.
+  const beginEditEvent = (e: import("@/lib/focus-store").CalEvent) => {
+    setEditingId(e.id);
+    setEditStart(toLocalTimeInput(new Date(e.start)));
+    setEditEnd(toLocalTimeInput(new Date(e.end)));
+    setEditError(null);
+  };
+
+  const cancelEditEvent = () => {
+    setEditingId(null);
+    setEditError(null);
+  };
+
+  const saveEditEvent = async (
+    e: import("@/lib/focus-store").CalEvent,
+  ) => {
+    const todo = todoByEventId.get(e.id);
+    if (!todo || !todo.calendarEventCalendarId) {
+      // Should never happen — edit affordance only renders
+      // for task-events — but defend against the case where
+      // a todo was deleted between rendering the edit
+      // button and the user clicking save.
+      setEditError("This task is no longer linked to a calendar.");
+      return;
+    }
+    if (!editStart || !editEnd) {
+      setEditError("Both start and end are required.");
+      return;
+    }
+    // Combine the day being viewed (NOT "today") with the
+    // user-entered times. This way editing an event shown
+    // on Wednesday but for next Wednesday would still land
+    // on the correct date if the user changes the
+    // displayed day mid-edit. (Today they can't — the
+    // editor is opened from a specific event card — but
+    // anchoring to `day` keeps the logic consistent.)
+    const startIso = combineDateAndTime(day, editStart);
+    const endIso = combineDateAndTime(day, editEnd);
+    if (+new Date(endIso) <= +new Date(startIso)) {
+      setEditError("End time must be after start time.");
+      return;
+    }
+    setEditBusy(true);
+    setEditError(null);
+    try {
+      const token = await getSilentToken();
+      if (!token) {
+        setEditError("Google session expired — reconnect from the Integrations panel.");
+        return;
+      }
+      await updateTaskEvent(
+        token,
+        todo.calendarEventCalendarId,
+        todo.calendarEventId!,
+        { start: startIso, end: endIso },
+      );
+      // Update both layers of state in one go: the in-memory
+      // event cache (so this card re-renders without a
+      // refetch) AND the todo's stored start (so the
+      // anchor survives a re-sync and an off-window
+      // duration change from the Tasks panel).
+      setEvents(
+        state.events.map((ev) =>
+          ev.id === e.id ? { ...ev, start: startIso, end: endIso } : ev,
+        ),
+      );
+      // updateTodo lives on the parent focus context; we
+      // pull it from useFocus above. The cast is safe
+      // because `todo` came from state.todos, which is
+      // the same shape the store expects.
+      // (We don't have it in scope here; reach via the
+      // destructured value below.)
+      todoPatch(todo.id, { calendarEventStart: startIso });
+      setEditingId(null);
+    } catch (err) {
+      setEditError(
+        err instanceof GoogleAuthError
+          ? err.kind === "forbidden"
+            ? "Your Google connection doesn't include write access. Disconnect and reconnect in the Integrations panel."
+            : err.kind === "token-expired"
+              ? "Google session expired — reconnect from the Integrations panel."
+              : "Couldn't reach Google. Check your connection and try again."
+          : err instanceof Error
+            ? err.message
+            : "Calendar update failed.",
+      );
+    } finally {
+      setEditBusy(false);
+    }
+  };
 
   if (!google?.connected || googleExpired) {
     return (
@@ -321,6 +469,13 @@ export function CalendarPanel({ dense = false }: { dense?: boolean }) {
       <div className="space-y-2">
         {events.map((e) => {
           const now = +new Date(e.start) <= Date.now() && +new Date(e.end) >= Date.now();
+          // A task-event is one whose id matches a local
+          // todo's `calendarEventId`. Only task-events get
+          // the inline time editor — plain Google events stay
+          // read-only, because the user doesn't own them in
+          // our store and there's nothing to write back to.
+          const taskEvent = todoByEventId.get(e.id);
+          const isEditing = editingId === e.id;
           return (
             <div
               key={e.id}
@@ -340,21 +495,91 @@ export function CalendarPanel({ dense = false }: { dense?: boolean }) {
               />
               <div className="min-w-0 flex-1">
                 <p className="truncate text-sm">{e.title}</p>
-                <p className="mt-0.5 flex items-center gap-2 text-xs text-muted-foreground">
-                  {timeLabel(e.start)} – {timeLabel(e.end)}
-                  {e.location && (
-                    <span className="flex items-center gap-1">
-                      <MapPin className="size-3" />
-                      {e.location}
-                    </span>
-                  )}
-                </p>
+                {isEditing ? (
+                  // Inline editor: two time inputs + Save /
+                  // Cancel. Only renders for task-events (we
+                  // wouldn't have entered editing state
+                  // otherwise), so we know taskEvent and its
+                  // calendar id are present. The inputs use
+                  // accent-[var(--primary)] so the focus ring
+                  // matches the rest of the day view's active
+                  // state.
+                  <div className="mt-1.5 flex flex-wrap items-center gap-2 text-xs">
+                    <label className="flex items-center gap-1 text-muted-foreground">
+                      Start
+                      <input
+                        type="time"
+                        value={editStart}
+                        onChange={(ev) => setEditStart(ev.target.value)}
+                        disabled={editBusy}
+                        className="rounded-md border border-border bg-background px-2 py-1 text-xs text-foreground outline-none focus:border-primary disabled:opacity-60"
+                      />
+                    </label>
+                    <label className="flex items-center gap-1 text-muted-foreground">
+                      End
+                      <input
+                        type="time"
+                        value={editEnd}
+                        onChange={(ev) => setEditEnd(ev.target.value)}
+                        disabled={editBusy}
+                        className="rounded-md border border-border bg-background px-2 py-1 text-xs text-foreground outline-none focus:border-primary disabled:opacity-60"
+                      />
+                    </label>
+                    <button
+                      onClick={() => void saveEditEvent(e)}
+                      disabled={editBusy}
+                      className="rounded-md bg-primary px-2.5 py-1 text-[0.7rem] font-medium text-primary-foreground transition-colors hover:bg-primary/90 disabled:opacity-60"
+                    >
+                      {editBusy ? <Loader2 className="size-3 animate-spin" /> : "Save"}
+                    </button>
+                    <button
+                      onClick={cancelEditEvent}
+                      disabled={editBusy}
+                      className="rounded-md border border-border bg-surface px-2.5 py-1 text-[0.7rem] text-muted-foreground transition-colors hover:text-foreground disabled:opacity-60"
+                    >
+                      Cancel
+                    </button>
+                    {editError && (
+                      <span className="basis-full text-[0.68rem] text-destructive" role="alert">
+                        {editError}
+                      </span>
+                    )}
+                  </div>
+                ) : (
+                  <p className="mt-0.5 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+                    {timeLabel(e.start)} – {timeLabel(e.end)}
+                    {e.location && (
+                      <span className="flex items-center gap-1">
+                        <MapPin className="size-3" />
+                        {e.location}
+                      </span>
+                    )}
+                    {/* Edit affordance — only for task-events.
+                        Clicking enters inline edit mode. Tooltip
+                        makes the affordance discoverable. */}
+                    {taskEvent && (
+                      <button
+                        onClick={() => beginEditEvent(e)}
+                        title="Edit start / end time — syncs back to Google Calendar"
+                        aria-label={`Edit time of ${e.title}`}
+                        className="flex items-center gap-1 rounded px-1 py-0.5 text-muted-foreground/70 transition-colors hover:bg-accent hover:text-foreground"
+                      >
+                        <Pencil className="size-3" />
+                        <span className="text-[0.65rem]">edit</span>
+                      </button>
+                    )}
+                  </p>
+                )}
               </div>
-              {now && (
+              {now && !isEditing && (
                 <span className="self-start rounded-full bg-primary/15 px-2 py-0.5 text-[0.65rem] text-primary">
                   now
                 </span>
               )}
+              {/* While editing, the "now" pill is hidden to
+                  keep the card visually stable — the editor
+                  itself is the active state, no need for a
+                  second highlight. */}
             </div>
           );
         })}

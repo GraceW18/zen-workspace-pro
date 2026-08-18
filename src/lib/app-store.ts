@@ -77,6 +77,9 @@ export interface AppState {
      */
     calendarEventId?: string;
     calendarEventCalendarId?: string;
+    /** Start time of the synced Google Calendar event. See the
+     * Todo type comment in focus-store.tsx for the rationale. */
+    calendarEventStart?: string;
     source?: "local" | "obsidian" | "notion";
   }[];
   notes: {

@@ -149,6 +149,28 @@ export type Todo = {
    */
   calendarEventId?: string;
   calendarEventCalendarId?: string;
+  /**
+   * The start time of the Google Calendar event as it was
+   * last synced, as an ISO string. Storing this on the todo
+   * (not just in the in-memory `state.events` cache) is what
+   * lets the Tasks panel's InlineNumber retune the focus
+   * minutes of an event that's outside the Calendar panel's
+   * ~7-day window — without this, an off-window event would
+   * silently fail to update because we wouldn't know where
+   * the new end-time should land.
+   *
+   * The Calendar panel's inline time editor also updates
+   * this field, so a subsequent re-sync preserves the
+   * user's custom start instead of resetting to "next round
+   * hour" (the default a fresh sync uses).
+   *
+   * Pre-this-field tasks are backfilled to `undefined` in
+   * hydrateAppState; missing values are treated as "no
+   * anchor known" by the update paths and the calendar PATCH
+   * is skipped in that case (better a local-only save than
+   * a wrong end-time on the calendar).
+   */
+  calendarEventStart?: string;
   source?: "local" | "obsidian" | "notion";
 };
 
