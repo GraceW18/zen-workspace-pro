@@ -1,4 +1,4 @@
-import { Pause, Play, RotateCcw, SkipForward, Target } from "lucide-react";
+import { ChevronDown, Pause, Play, RotateCcw, SkipForward, Target } from "lucide-react";
 import { fmt, useFocus, type TimerMode } from "@/lib/focus-store";
 import { cn } from "@/lib/utils";
 
@@ -126,21 +126,45 @@ export function TimerPanel({ dense = false }: { dense?: boolean }) {
         <label className="flex items-center gap-2 text-[0.7rem] uppercase tracking-[0.2em] text-muted-foreground">
           <Target className="size-3.5" /> Working on
         </label>
-        <select
-          value={activeTaskId ?? ""}
-          onChange={(e) => setActiveTaskId(e.target.value || null)}
-          className="w-full rounded-lg border border-border bg-surface px-3 py-2 text-sm outline-none focus:border-primary"
-        >
-          <option value="">Nothing selected</option>
-          {open.map((t) => (
-            <option key={t.id} value={t.id}>
-              {t.title}
-            </option>
-          ))}
-        </select>
+        {/* Wrapping the native <select> in a `relative` div lets
+            us replace the browser's built-in dropdown chevron
+            (which sits flush with the right edge and can't be
+            styled or positioned) with our own icon. The chevron
+            is positioned at `right-2.5` (10px from the right
+            edge) — the user asked for the arrow to be moved
+            ~10px to the left of its native position, so this
+            is the literal answer. */}
+        <div className="relative">
+          <select
+            value={activeTaskId ?? ""}
+            onChange={(e) => setActiveTaskId(e.target.value || null)}
+            // `appearance-none` strips the native chevron so
+            // only OUR ChevronDown shows. `pr-9` (36px right
+            // padding) reserves room for the icon without the
+            // selected task title clipping into it.
+            className="w-full appearance-none rounded-lg border border-border bg-surface px-3 py-2 pr-9 text-sm outline-none focus:border-primary"
+          >
+            <option value="">Nothing selected</option>
+            {open.map((t) => (
+              <option key={t.id} value={t.id}>
+                {t.title}
+              </option>
+            ))}
+          </select>
+          <ChevronDown
+            aria-hidden
+            className="pointer-events-none absolute right-2.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground"
+          />
+        </div>
         {activeTask && (
           <p className="text-xs text-muted-foreground">
-            {activeTask.estimate} pomodoro{activeTask.estimate === 1 ? "" : "s"} estimated ·{" "}
+            {/* "N pomodoros of Mm estimated · [tag list]" — the
+                "of Mm" mirrors the `focusMinutesAtCreation` value
+                that the Tasks panel already displays, so the timer
+                view tells the user the same thing the task row
+                does: the cadence this task was planned at, not
+                whatever the user's current rhythm happens to be. */}
+            {activeTask.estimate} pomodoro{activeTask.estimate === 1 ? "" : "s"} of {activeTask.focusMinutesAtCreation}m estimated ·{" "}
             {activeTask.tags.join(", ") || "untagged"}
           </p>
         )}

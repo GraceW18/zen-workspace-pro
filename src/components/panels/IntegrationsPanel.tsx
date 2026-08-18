@@ -82,6 +82,15 @@ export function IntegrationsPanel() {
           tags: [provider, "imported"],
           createdAt: new Date().toISOString(),
           estimate: 2,
+          // The Todo type now requires `focusMinutesAtCreation`
+          // and `archivedAt`; without these the rest of the
+          // app would crash trying to render the imported row
+          // (see audit P0 #2 in agent memory — never strip
+          // shape when emptying content). Snapshot the user's
+          // current focus length at import time, same as
+          // addTodo() does for a freshly-typed task.
+          focusMinutesAtCreation: s.settings.focusMinutes,
+          archivedAt: null,
           source: provider,
         },
         ...s.todos,

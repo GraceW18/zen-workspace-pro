@@ -1,7 +1,9 @@
 import { useMemo, useState } from "react";
-import { Archive, ArchiveRestore, Check, ChevronDown, ChevronRight, Plus, Tag, Trash2, X } from "lucide-react";
+import { Archive, ArchiveRestore, CalendarPlus, Check, ChevronDown, ChevronRight, Loader2, Plus, Tag, Trash2, X } from "lucide-react";
 import { archivedTagsOrdered, liveTags, useFocus } from "@/lib/focus-store";
 import { cn } from "@/lib/utils";
+import { InlineNumber } from "@/components/ui/inline-number";
+import { syncTasksToGoogleCalendar, listCalendars, getSilentToken, GoogleAuthError } from "@/lib/google-calendar";
 
 const SOURCE_LABEL: Record<string, string> = {
   obsidian: "Obsidian",
@@ -15,6 +17,7 @@ export function TasksPanel({ dense = false }: { dense?: boolean }) {
     addTodo,
     toggleTodo,
     removeTodo,
+    updateTodo,
     setActiveTaskId,
     archiveTodo,
     restoreTodo,
@@ -31,6 +34,19 @@ export function TasksPanel({ dense = false }: { dense?: boolean }) {
   // what matters.
   const [showArchivedTags, setShowArchivedTags] = useState(false);
   const [showArchivedTasks, setShowArchivedTasks] = useState(false);
+  // Google Calendar sync state. `syncBusy` is the in-flight
+  // flag for the "Sync to Google Calendar" button; `syncError`
+  // surfaces any failure to the user inline (never as an
+  // unhandled rejection). `targetCalendar` is whichever
+  // calendar the user picked to push events to, defaulting to
+  // "primary" so a fresh connection with no prior selection
+  // still works without an extra click.
+  const [syncBusy, setSyncBusy] = useState(false);
+  const [syncError, setSyncError] = useState<string | null>(null);
+  const [syncResult, setSyncResult] = useState<string | null>(null);
+  const [calendars, setCalendars] = useState<{ id: string; label: string }[]>([]);
+  const [targetCalendar, setTargetCalendar] = useState<string>("primary");
+  const googleConnected = state.integrations?.google?.connected === true;
 
   // `liveTags` is the active filter row: everything EXCEPT the
   // tags the user has archived. `allTags` is the full universe,
@@ -65,6 +81,10 @@ export function TasksPanel({ dense = false }: { dense?: boolean }) {
         .sort((a, b) => (b.archivedAt ?? "").localeCompare(a.archivedAt ?? "")),
     [state.todos],
   );
+  // What the sync button actually pushes: every OPEN task gets
+  // an event; done/archived ones are skipped. The user can
+  // re-open or un-archive a task and then sync again.
+  const syncableTasks = open;
 
   const submit = () => {
     const t = title.trim();
@@ -80,6 +100,96 @@ export function TasksPanel({ dense = false }: { dense?: boolean }) {
     setTitle("");
     setTagInput("");
     setEstimate(1);
+  };
+
+  // Lazy-load the user's calendar list the first time they
+  // open the panel with Google connected. The list rarely
+  // changes, so we cache for the session rather than
+  // re-fetching on every sync. If the list comes back empty
+  // (or the call fails), we just default the picker to
+  // "primary" — sync still works.
+  const ensureCalendarList = async () => {
+    if (calendars.length > 0) return;
+    const token = await getSilentToken().catch(() => null);
+    if (!token) return;
+    try {
+      const list = await listCalendars(token);
+      // listCalendars returns a wider type than the picker
+      // needs; narrow to the two fields the <select> uses.
+      const slim = list.map((c) => ({ id: c.id, label: c.summary }));
+      setCalendars(slim);
+      // If the user hasn't picked yet, default to primary if
+      // it's in the list, otherwise the first calendar.
+      if (targetCalendar === "primary" && !slim.some((c) => c.id === "primary")) {
+        setTargetCalendar(slim[0]?.id ?? "primary");
+      }
+    } catch {
+      // Best-effort — picker will just show "primary" only.
+    }
+  };
+
+  const handleSync = async () => {
+    if (syncableTasks.length === 0) return;
+    setSyncBusy(true);
+    setSyncError(null);
+    setSyncResult(null);
+    try {
+      const token = await getSilentToken();
+      if (!token) {
+        setSyncError("Connect Google Calendar in the Integrations panel first.");
+        return;
+      }
+      const results = await syncTasksToGoogleCalendar(
+        token,
+        targetCalendar,
+        syncableTasks.map((t) => ({
+          id: t.id,
+          title: t.title,
+          totalMinutes: Math.max(5, t.estimate * t.focusMinutesAtCreation),
+          ...(t.calendarEventId ? { existingEventId: t.calendarEventId } : {}),
+          ...(t.calendarEventCalendarId
+            ? { existingCalendarId: t.calendarEventCalendarId }
+            : {}),
+        })),
+      );
+      // Stamp the new event id + calendar id back onto each
+      // todo so the next sync PATCHes in place rather than
+      // POSTing duplicates. Done one-at-a-time rather than
+      // a single setAppState because updateTodo is the
+      // single-writer (consistent with the rest of the
+      // store) and the per-task failures surface cleaner
+      // (each setAppState is a successful individual write).
+      results.forEach((r) => {
+        updateTodo(r.taskId, {
+          calendarEventId: r.eventId,
+          calendarEventCalendarId: r.calendarId,
+        });
+      });
+      const created = results.filter((r) => r.kind === "created").length;
+      const updated = results.length - created;
+      setSyncResult(
+        `${created} created, ${updated} updated on Google Calendar.`,
+      );
+    } catch (e) {
+      // 403 = token has no calendar.events scope (the user
+      // connected before we added the scope). Tell them to
+      // reconnect, which forces a fresh consent with the
+      // new scope. Other errors fall back to a generic
+      // message — they almost always mean a transient
+      // network blip on the user's side.
+      const msg = e instanceof GoogleAuthError
+        ? e.kind === "token-expired"
+          ? "Google session expired — reconnect from the Integrations panel."
+          : e.kind === "no-identity-api"
+            ? "Google sign-in needs the installed extension."
+            : "Couldn't reach Google. Check your connection and try again."
+        : e instanceof Error
+          ? e.message
+          : "Sync failed.";
+      setSyncError(msg);
+    } finally {
+      setSyncBusy(false);
+    }
   };
 
   return (
@@ -118,6 +228,73 @@ export function TasksPanel({ dense = false }: { dense?: boolean }) {
           </button>
         </div>
       </div>
+
+      {/* Google Calendar sync row. Only renders when Google is
+          connected — otherwise the user has no path to actually
+          sync, and an inert button is just visual noise. The
+          calendar picker is a native <select> for the same
+          reason as the "Working on" dropdown: it's a small,
+          infrequent choice, not a primary control. */}
+      {googleConnected && (
+        <div className="space-y-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              onClick={() => {
+                // Lazy-load the calendar list the first time
+                // we open the picker, so we don't fire a
+                // network request on every panel mount.
+                ensureCalendarList();
+                handleSync();
+              }}
+              disabled={syncBusy || syncableTasks.length === 0}
+              className="flex items-center gap-1.5 rounded-full border border-border bg-surface px-3 py-1.5 text-xs text-foreground transition-colors hover:border-primary disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              {syncBusy ? (
+                <Loader2 className="size-3 animate-spin" />
+              ) : (
+                <CalendarPlus className="size-3.5" />
+              )}
+              {syncBusy
+                ? "Syncing…"
+                : `Sync ${syncableTasks.length} task${syncableTasks.length === 1 ? "" : "s"} to Google Calendar`}
+            </button>
+            <select
+              value={targetCalendar}
+              onChange={(e) => setTargetCalendar(e.target.value)}
+              onFocus={ensureCalendarList}
+              className="rounded-md border border-border bg-surface px-2 py-1 text-[0.7rem] text-muted-foreground outline-none focus:border-primary"
+              aria-label="Target Google Calendar"
+            >
+              {/* Always show "primary" as the default option so
+                  the picker is usable even before the calendar
+                  list has loaded. If the actual API list comes
+                  back with no "primary" entry (rare — usually
+                  means the user is signed into a Workspace
+                  account that disabled the primary), the
+                  ensureCalendarList() side effect re-points the
+                  picker at the first real calendar. */}
+              {!calendars.some((c) => c.id === "primary") && (
+                <option value="primary">primary</option>
+              )}
+              {calendars.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.label}
+                </option>
+              ))}
+            </select>
+          </div>
+          {syncError && (
+            <p className="flex items-center gap-1.5 text-[0.68rem] text-destructive" role="alert">
+              <X className="size-3" /> {syncError}
+            </p>
+          )}
+          {syncResult && !syncError && (
+            <p className="text-[0.68rem] text-muted-foreground">
+              {syncResult}
+            </p>
+          )}
+        </div>
+      )}
 
       {tags.length > 0 && (
         <div className="flex flex-wrap items-center gap-1.5">
@@ -239,13 +416,25 @@ export function TasksPanel({ dense = false }: { dense?: boolean }) {
                 {t.title}
               </button>
               <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[0.68rem] text-muted-foreground">
-                {/* The estimated-time display. Note the use of
-                    `focusMinutesAtCreation` (snapshot at creation)
-                    rather than the live `settings.focusMinutes` —
-                    this is the whole point of feature 1, see the
-                    Todo type comment for the reasoning. */}
-                <span>
-                  {t.estimate}×{t.focusMinutesAtCreation}m
+                {/* The estimated-time display. The number is an
+                    `InlineNumber` so the user can retune the
+                    focus-minutes-at-creation value after the fact
+                    (e.g. they created the task when their focus
+                    was 25, then bumped their rhythm to 45, and
+                    want the row to reflect that). Commit writes
+                    through `updateTodo` which persists. The
+                    outer span keeps the static "N×" / "m" parts
+                    in place; only the number itself is editable. */}
+                <span className="inline-flex items-baseline gap-0.5">
+                  <span>{t.estimate}×</span>
+                  <InlineNumber
+                    value={t.focusMinutesAtCreation}
+                    min={1}
+                    max={240}
+                    onCommit={(v) => updateTodo(t.id, { focusMinutesAtCreation: v })}
+                    ariaLabel={`Edit focus minutes (currently ${t.focusMinutesAtCreation})`}
+                  />
+                  <span>m</span>
                 </span>
                 {t.tags.map((tag) => {
                   // Dim a tag chip if the tag has been

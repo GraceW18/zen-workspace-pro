@@ -70,6 +70,13 @@ export interface AppState {
      * to null in hydrateAppState.
      */
     archivedAt: string | null;
+    /**
+     * Google Calendar event id for this task, if it has been
+     * synced. Pre-this-field tasks are backfilled to undefined in
+     * hydrateAppState. See Todo type comment for the rationale.
+     */
+    calendarEventId?: string;
+    calendarEventCalendarId?: string;
     source?: "local" | "obsidian" | "notion";
   }[];
   notes: {

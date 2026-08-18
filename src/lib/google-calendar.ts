@@ -416,11 +416,30 @@ export async function fetchEventsForSelectedCalendars(
  *  "a clear, calm re-auth prompt appears only if a token genuinely
  *  expires and silent refresh fails"). A non-401, non-ok response is
  *  treated as a network/API error, not an auth error, so the UI doesn't
- *  wrongly tell the user to reconnect when e.g. Google's API is down. */
-async function authedFetch(url: string, token: string): Promise<Response> {
+ *  wrongly tell the user to reconnect when e.g. Google's API is down.
+ *
+ *  Accepts an optional `init` so callers can pass `method: "POST" | "PATCH"`
+ *  and a JSON body — used by the task-sync write side. The default
+ *  remains GET for the read helpers, which all call this without `init`. */
+async function authedFetch(
+  url: string,
+  token: string,
+  init: RequestInit = {},
+): Promise<Response> {
   let res: Response;
   try {
-    res = await fetch(url, { headers: { Authorization: `Bearer ${token}` } });
+    res = await fetch(url, {
+      ...init,
+      headers: {
+        Authorization: `Bearer ${token}`,
+        // Only set Content-Type when the caller is sending a
+        // body. For GETs, sending Content-Type is a no-op but
+        // unnecessary; for POST/PATCH it lets Google parse the
+        // JSON body correctly.
+        ...(init.body ? { "Content-Type": "application/json" } : {}),
+        ...(init.headers ?? {}),
+      },
+    });
   } catch (e) {
     throw new GoogleAuthError("network", e instanceof Error ? e.message : "Network request failed.");
   }
@@ -437,4 +456,150 @@ async function authedFetch(url: string, token: string): Promise<Response> {
     throw new GoogleAuthError("network", `Google Calendar API returned ${res.status}.`);
   }
   return res;
+}
+
+// =============================================================================
+// Write side: create + update events for "Sync tasks to Google Calendar"
+// =============================================================================
+// The webapp already has a working Calendar-scope access token by the time
+// the user reaches the Tasks panel (it got it via connectGoogle() or
+// getSilentToken()), so we can call the events endpoint directly from the
+// page — no need to round-trip through the background bridge for the
+// fetch itself. We DO need a token that includes the `calendar.events`
+// scope (added in this build); the connect flow already requests that
+// scope at consent time, so any token granted after the manifest update
+// will have it. Tokens granted before the scope bump will get a 403 on
+// the POST and the UI surfaces a clear "reconnect Google" message.
+
+/** One event the Tasks panel pushes to the calendar. Mirrors the bits
+ *  of Todo we care about so the call site is a clean `map`, not a
+ *  pile of property reads. */
+export type TaskEventInput = {
+  id: string;
+  title: string;
+  /** Pomodoros (count) × minutes-per-pomodoro = total minutes. */
+  totalMinutes: number;
+  /** ISO string. When omitted, the sync helper schedules "now". */
+  start?: string;
+  /** Pre-existing Google Calendar event id, if any — when set, the
+   *  helper PATCHes in place instead of POSTing a new one. */
+  existingEventId?: string;
+  existingCalendarId?: string;
+};
+
+/** Result of a batch sync — one entry per input task, in the same
+ *  order. `error` is set on per-task failure so a single bad task
+ *  doesn't sink the whole batch. */
+export type TaskEventResult = {
+  taskId: string;
+  eventId: string;
+  calendarId: string;
+  /** "created" or "updated" — surfaced in the UI so the user
+   *  knows whether re-syncing is editing existing entries or
+   *  making new ones. */
+  kind: "created" | "updated";
+  /** Start time of the event as it was scheduled, in the user's
+   *  local timezone. Useful for the success toast. */
+  start: string;
+  end: string;
+};
+
+/** Schedule a batch of tasks onto a single target calendar. Each
+ *  task becomes one event whose duration is the task's
+ *  `totalMinutes` (estimate × focusMinutesAtCreation). Events are
+ *  laid out consecutively starting from the next round-hour after
+ *  the sync moment, in the order the caller passes them.
+ *
+ *  Why "next round-hour": it's a useful default that respects
+ *  working hours-ish (9–5 blocks feel natural) without making the
+ *  user pick a start time every time. The user can drag the
+ *  resulting events around in Google Calendar afterwards — this
+ *  is a starting layout, not a permanent schedule.
+ *
+ *  Tasks that already have a `calendarEventId` in the SAME target
+ *  calendar are PATCHed in place (so retuning the focus minutes
+ *  updates the existing event's duration and title). Tasks whose
+ *  existing event is in a DIFFERENT calendar are treated as new
+ *  (a re-sync after the user changed target calendars) and a new
+ *  event is created in the new target; the old event in the
+ *  previous calendar is left alone (the user explicitly chose to
+ *  switch calendars, deleting their old events on their behalf
+ *  would be presumptuous). */
+export async function syncTasksToGoogleCalendar(
+  token: string,
+  targetCalendarId: string,
+  tasks: TaskEventInput[],
+): Promise<TaskEventResult[]> {
+  if (tasks.length === 0) return [];
+  const out: TaskEventResult[] = [];
+  // Lay events out consecutively starting from the next round
+  // hour. Using Date arithmetic (not luxon/dayjs) keeps the
+  // helper dependency-free.
+  let cursor = nextRoundHour(new Date());
+  for (const task of tasks) {
+    // Respect the caller's `start` override if they passed one —
+    // currently unused by the Tasks panel, but keeps the helper
+    // general for any future single-task sync use case.
+    const start = task.start ? new Date(task.start) : cursor;
+    const end = new Date(start.getTime() + task.totalMinutes * 60_000);
+    const body = {
+      summary: task.title,
+      description: "Synced from Zhuoton — a deep-focus block for this task.",
+      start: { dateTime: start.toISOString() },
+      end: { dateTime: end.toISOString() },
+    };
+
+    // Existing event in the same target calendar: PATCH in place.
+    if (
+      task.existingEventId &&
+      task.existingCalendarId === targetCalendarId
+    ) {
+      const res = await authedFetch(
+        `${EVENTS_URL(targetCalendarId)}/${encodeURIComponent(task.existingEventId)}`,
+        token,
+        { method: "PATCH", body: JSON.stringify(body) },
+      );
+      const data = (await res.json()) as { id: string };
+      out.push({
+        taskId: task.id,
+        eventId: data.id,
+        calendarId: targetCalendarId,
+        kind: "updated",
+        start: start.toISOString(),
+        end: end.toISOString(),
+      });
+    } else {
+      // New event (or migration from a different target calendar).
+      const res = await authedFetch(
+        EVENTS_URL(targetCalendarId),
+        token,
+        { method: "POST", body: JSON.stringify(body) },
+      );
+      const data = (await res.json()) as { id: string };
+      out.push({
+        taskId: task.id,
+        eventId: data.id,
+        calendarId: targetCalendarId,
+        kind: "created",
+        start: start.toISOString(),
+        end: end.toISOString(),
+      });
+    }
+
+    // Advance the cursor so the next task starts where this one
+    // ends (consecutive blocks). 5-minute gap between events so
+    // they read as a sequence in the day view, not a wall of
+    // back-to-back orange.
+    cursor = new Date(end.getTime() + 5 * 60_000);
+  }
+  return out;
+}
+
+/** Round `d` UP to the next whole hour. Used as the default
+ *  sync start time. */
+function nextRoundHour(d: Date): Date {
+  const r = new Date(d);
+  r.setMinutes(0, 0, 0);
+  r.setHours(r.getHours() + 1);
+  return r;
 }

@@ -134,6 +134,21 @@ export type Todo = {
    * permanently deleted via the existing `removeTodo` action.
    */
   archivedAt: string | null;
+  /**
+   * If this task has been pushed to Google Calendar, the id of
+   * the resulting event (and the calendar it was pushed to).
+   * Storing the id lets a re-sync UPDATE the existing event in
+   * place rather than creating a duplicate — important for the
+   * "I changed the focus minutes, please update the calendar"
+   * flow. The calendar id is stored alongside because the user
+   * might switch target calendars between syncs and we want
+   * PATCH to go to the right event, not delete + recreate.
+   *
+   * Pre-this-field tasks (and tasks that were never synced) are
+   * backfilled to `null` in hydrateAppState.
+   */
+  calendarEventId?: string;
+  calendarEventCalendarId?: string;
   source?: "local" | "obsidian" | "notion";
 };
 
@@ -295,6 +310,14 @@ type Ctx = {
   addTodo: (title: string, tags: string[], estimate: number) => void;
   toggleTodo: (id: string) => void;
   removeTodo: (id: string) => void;
+  /**
+   * Partial-update a todo. Used by the inline-edit affordance on
+   * the "1×45m" readout (edit the focus-minutes value of an
+   * existing task) and by the Google Calendar sync (stamp the
+   * event id back onto the task so re-syncing updates instead of
+   * creating duplicates). Pass any subset of the editable fields.
+   */
+  updateTodo: (id: string, patch: Partial<Omit<Todo, "id">>) => void;
   /**
    * Move a task to the archive. Sets `archivedAt` to the current
    * time; the task disappears from the open list (and from the
@@ -1082,6 +1105,12 @@ export function FocusProvider({ children }: { children: ReactNode }) {
 
       removeTodo: (id) =>
         setAppState((s) => ({ ...s, todos: s.todos.filter((t) => t.id !== id) })),
+
+      updateTodo: (id, patch) =>
+        setAppState((s) => ({
+          ...s,
+          todos: s.todos.map((t) => (t.id === id ? { ...t, ...patch } : t)),
+        })),
 
       archiveTodo: (id) =>
         setAppState((s) => ({
