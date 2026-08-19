@@ -11,7 +11,6 @@ import {
   Timer,
   TrendingUp,
 } from "lucide-react";
-
 export type PageId =
   | "today"
   | "timer"
@@ -23,7 +22,6 @@ export type PageId =
   | "ambience"
   | "integrations"
   | "settings";
-
 export const PAGES: { id: PageId; label: string; icon: LucideIcon; blurb: string }[] = [
   { id: "today", label: "Today", icon: LayoutGrid, blurb: "Your whole day on one surface" },
   { id: "timer", label: "Timer", icon: Timer, blurb: "Pomodoro, tuned to your rhythm" },
@@ -36,5 +34,4 @@ export const PAGES: { id: PageId; label: string; icon: LucideIcon; blurb: string
   { id: "integrations", label: "Connect", icon: Plug, blurb: "Google Calendar, Anytype, Notion" },
   { id: "settings", label: "Settings", icon: Settings, blurb: "Account and preferences" },
 ];
-
 export const EXTENSION_PAGES = PAGES.filter((p) => p.id !== "today");

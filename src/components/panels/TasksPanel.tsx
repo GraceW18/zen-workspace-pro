@@ -2,7 +2,7 @@ import { useMemo, useState } from "react";
 import { Archive, ArchiveRestore, CalendarPlus, Check, ChevronDown, ChevronRight, Loader2, Plus, Tag, Trash2, X } from "lucide-react";
 import { archivedTagsOrdered, liveTags, useFocus } from "@/lib/focus-store";
 import { cn } from "@/lib/utils";
-import { InlineNumber } from "@/components/ui/inline-number.tsx";
+import { InlineNumber } from "@/components/ui/inline-number";
 import { syncTasksToGoogleCalendar, listCalendars, getSilentToken, GoogleAuthError, updateTaskEvent } from "@/lib/google-calendar";
 
 const SOURCE_LABEL: Record<string, string> = {

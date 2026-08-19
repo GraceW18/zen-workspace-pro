@@ -5,7 +5,7 @@ import { cn } from "@/lib/utils";
 import { connectGoogle, disconnectGoogle, getSilentToken, GoogleAuthError } from "@/lib/google-calendar";
 
 export function IntegrationsPanel() {
-  const { state, setIntegrations, update } = useFocus();
+  const { state, setIntegrations } = useFocus();
   const { google, vault } = state.integrations ?? {
     google: { connected: false, status: "disconnected" as const },
     vault: { connected: false, status: "disconnected" as const, provider: "anytype" as const },
@@ -65,37 +65,6 @@ export function IntegrationsPanel() {
     } finally {
       setGoogleBusy(false);
     }
-  };
-
-  const importTasks = () => {
-    const provider = vault.provider;
-    update((s) => ({
-      ...s,
-      todos: [
-        {
-          id: Math.random().toString(36).slice(2, 10),
-          title:
-            provider === "anytype"
-              ? "Daily note → unchecked task: refine ICP list"
-              : "Notion database → Ship pricing page",
-          done: false,
-          tags: [provider, "imported"],
-          createdAt: new Date().toISOString(),
-          estimate: 2,
-          // The Todo type now requires `focusMinutesAtCreation`
-          // and `archivedAt`; without these the rest of the
-          // app would crash trying to render the imported row
-          // (see audit P0 #2 in agent memory — never strip
-          // shape when emptying content). Snapshot the user's
-          // current focus length at import time, same as
-          // addTodo() does for a freshly-typed task.
-          focusMinutesAtCreation: s.settings.focusMinutes,
-          archivedAt: null,
-          source: provider,
-        },
-        ...s.todos,
-      ],
-    }));
   };
 
   return (
@@ -158,7 +127,7 @@ export function IntegrationsPanel() {
           <div className="min-w-0 flex-1">
             <p className="text-sm">Knowledge vault</p>
             <p className="text-xs text-muted-foreground">
-              Two-way sync for notes and tasks. Choose where your writing lives.
+              One-way export of notes only. Tasks stay local — only your writing leaves the app.
             </p>
           </div>
         </div>
@@ -185,7 +154,7 @@ export function IntegrationsPanel() {
           onChange={(e) => setIntegrations({ vault: { ...vault, target: e.target.value } })}
           placeholder={
             vault.provider === "anytype"
-              ? "Vault path — e.g. ~/Vault/Focus"
+              ? "Anytype object name — e.g. Notes from Zhuoton"
               : "Notion database URL"
           }
           className="w-full rounded-lg border border-border bg-background px-3 py-2 text-sm outline-none focus:border-primary"
@@ -213,22 +182,15 @@ export function IntegrationsPanel() {
             <Link2 className="size-3.5" />
             {vaultExpired ? `Reconnect ${vault.provider}` : vault.connected ? "Disconnect" : `Connect ${vault.provider}`}
           </button>
-          <button
-            onClick={importTasks}
-            disabled={!vault.connected || vaultExpired}
-            className="rounded-full border border-border px-4 py-2 text-xs text-muted-foreground transition-colors hover:text-foreground disabled:opacity-40"
-          >
-            Pull open tasks
-          </button>
         </div>
         {vaultExpired ? (
           <p className="flex items-center gap-1.5 text-xs text-destructive">
-            <AlertTriangle className="size-3.5" /> Connection to {vault.target || vault.provider} expired — reconnect to resume sync.
+            <AlertTriangle className="size-3.5" /> Connection to {vault.target || vault.provider} expired — reconnect to resume export.
           </p>
         ) : (
           vault.connected && (
             <p className="flex items-center gap-1.5 text-xs text-sage">
-              <Check className="size-3.5" /> Syncing notes to {vault.target || vault.provider}
+              <Check className="size-3.5" /> Notes will push to {vault.target || vault.provider} on demand from the Notes panel
             </p>
           )
         )}
@@ -236,8 +198,9 @@ export function IntegrationsPanel() {
 
       <p className="text-[0.7rem] leading-relaxed text-muted-foreground">
         Google Calendar runs the real OAuth handshake (chrome.identity, read-only calendar.readonly
-        scope) when opened inside the installed extension. Vault sync (Notion/Anytype) still links
-        to a sample workspace here so you can walk the full flow ahead of PRD §12's build-out.
+        scope) when opened inside the installed extension. Anytype / Notion export is one-way only —
+        notes pushed from the Notes panel land in the target you specify, but nothing is read back
+        into Zhuoton. Use the {`"Push to {provider}"`} button on each note to export.
       </p>
     </div>
   );
