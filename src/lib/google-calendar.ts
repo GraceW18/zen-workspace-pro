@@ -50,11 +50,15 @@ const REVOKE_URL = "https://oauth2.googleapis.com/revoke";
 // the panel forever.
 const BRIDGE_TIMEOUT_MS = 5 * 60 * 1000;
 
+// The Chrome extension API is injected at runtime and is not available in
+// the webapp's TypeScript environment.
+const chromeApi = (globalThis as typeof globalThis & { chrome?: any }).chrome;
+
 export function hasIdentityApi(): boolean {
   return (
-    typeof globalThis.chrome !== "undefined" &&
-    typeof chrome.identity !== "undefined" &&
-    typeof chrome.identity.getAuthToken === "function"
+    typeof chromeApi !== "undefined" &&
+    typeof chromeApi.identity !== "undefined" &&
+    typeof chromeApi.identity.getAuthToken === "function"
   );
 }
 
@@ -298,7 +302,7 @@ export async function disconnectGoogle(token?: string): Promise<void> {
   if (!token) return;
   if (hasIdentityApi()) {
     await new Promise<void>((resolve) => {
-      chrome.identity.removeCachedAuthToken({ token }, () => resolve());
+      chromeApi.identity.removeCachedAuthToken({ token }, () => resolve());
     });
     try {
       await fetch(`${REVOKE_URL}?token=${encodeURIComponent(token)}`, { method: "POST" });
@@ -334,7 +338,7 @@ export async function disconnectGoogle(token?: string): Promise<void> {
 export async function clearIdentityCache(): Promise<void> {
   if (hasIdentityApi()) {
     await new Promise<void>((resolve) => {
-      chrome.identity.clearAllCachedAuthTokens(() => resolve());
+      chromeApi.identity.clearAllCachedAuthTokens(() => resolve());
     });
     return;
   }

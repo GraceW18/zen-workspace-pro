@@ -33,7 +33,7 @@ export const PAGES: { id: PageId; label: string; icon: LucideIcon; blurb: string
   { id: "notes", label: "Notes", icon: SquarePen, blurb: "Write, then sync to your vault" },
   { id: "stats", label: "Activity", icon: TrendingUp, blurb: "Heatmap and weekly rhythm" },
   { id: "ambience", label: "Ambience", icon: ImageIcon, blurb: "Background and timing" },
-  { id: "integrations", label: "Connect", icon: Plug, blurb: "Google Calendar, Obsidian, Notion" },
+  { id: "integrations", label: "Connect", icon: Plug, blurb: "Google Calendar, Anytype, Notion" },
   { id: "settings", label: "Settings", icon: Settings, blurb: "Account and preferences" },
 ];
 

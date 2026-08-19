@@ -171,7 +171,7 @@ export type Todo = {
    * a wrong end-time on the calendar).
    */
   calendarEventStart?: string;
-  source?: "local" | "obsidian" | "notion";
+  source?: "local" | "anytype" | "notion";
 };
 
 export type Note = {
@@ -179,7 +179,7 @@ export type Note = {
   title: string;
   body: string;
   updatedAt: string;
-  syncedTo?: "obsidian" | "notion" | null;
+  syncedTo?: "anytype" | "notion" | null;
 };
 
 export type CalEvent = {
@@ -216,7 +216,7 @@ export type Integrations = {
   vault: {
     connected: boolean;
     status: IntegrationStatus;
-    provider: "obsidian" | "notion";
+    provider: "anytype" | "notion";
     target?: string;
   };
 };
@@ -306,7 +306,7 @@ const initialAppState: AppState = {
   background: null,
   integrations: {
     google: { connected: false, status: "disconnected" },
-    vault: { connected: false, status: "disconnected", provider: "obsidian" },
+    vault: { connected: false, status: "disconnected", provider: "anytype" },
   },
   archivedTags: [],
   activeTaskId: null,

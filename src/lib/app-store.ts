@@ -80,14 +80,14 @@ export interface AppState {
     /** Start time of the synced Google Calendar event. See the
      * Todo type comment in focus-store.tsx for the rationale. */
     calendarEventStart?: string;
-    source?: "local" | "obsidian" | "notion";
+    source?: "local" | "anytype" | "notion";
   }[];
   notes: {
     id: string;
     title: string;
     body: string;
     updatedAt: string;
-    syncedTo?: "obsidian" | "notion" | null;
+    syncedTo?: "anytype" | "notion" | null;
   }[];
   events: {
     id: string;
@@ -126,7 +126,7 @@ export interface AppState {
     vault: {
       connected: boolean;
       status: "disconnected" | "connected" | "expired";
-      provider: "obsidian" | "notion";
+      provider: "anytype" | "notion";
       target?: string;
     };
   };
@@ -482,7 +482,7 @@ export function hydrateAppState(stored: AppState | null): AppState {
         status:
           stored.integrations?.vault?.status ??
           (stored.integrations?.vault?.connected ? "connected" : "disconnected"),
-        provider: stored.integrations?.vault?.provider ?? "obsidian",
+        provider: stored.integrations?.vault?.provider ?? "anytype",
         ...(stored.integrations?.vault?.target !== undefined
           ? { target: stored.integrations.vault.target }
           : {}),

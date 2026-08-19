@@ -255,15 +255,49 @@ export function CalendarPanel({ dense = false }: { dense?: boolean }) {
     return d;
   }, [offset]);
 
+  // Midnight today — used as the anchor for the "is this day today?"
+  // and "how many days from today" comparisons in the week strip
+  // below. Memoized so a re-render in the middle of a session
+  // doesn't drift the anchor by an hour (the function-component
+  // body runs every render otherwise).
+  const today = useMemo(() => {
+    const t = new Date();
+    t.setHours(0, 0, 0, 0);
+    return t;
+    // Re-anchored only when `offset` changes (i.e. the user
+    // navigates), which is when the strip recomputes anyway. A
+    // midnight-rollover re-anchor is unnecessary here — if the
+    // user keeps the panel open across midnight, the next
+    // click or sync will refresh `today` for free.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [offset]);
+
+  // The visible week, Sun→Sat, anchored to the currently-viewed
+  // `day` so navigating to next Wednesday shifts the strip to next
+  // week too (Google/Apple Calendar behavior). When the user
+  // is looking at a different week, "today" naturally falls
+  // outside the strip — that's the cue to render the small
+  // "Today" jump button next to the strip.
+  const weekDays = useMemo(() => {
+    const start = new Date(day);
+    // getDay() returns 0 for Sunday … 6 for Saturday, so subtracting
+    // it gives the Sunday-of-this-week.
+    start.setDate(start.getDate() - start.getDay());
+    start.setHours(0, 0, 0, 0);
+    return Array.from({ length: 7 }, (_, i) => {
+      const d = new Date(start);
+      d.setDate(start.getDate() + i);
+      return d;
+    });
+  }, [day]);
+
+  const isSameDay = (a: Date, b: Date) =>
+    a.getFullYear() === b.getFullYear() &&
+    a.getMonth() === b.getMonth() &&
+    a.getDate() === b.getDate();
+
   const events = state.events
-    .filter((e) => {
-      const s = new Date(e.start);
-      return (
-        s.getFullYear() === day.getFullYear() &&
-        s.getMonth() === day.getMonth() &&
-        s.getDate() === day.getDate()
-      );
-    })
+    .filter((e) => isSameDay(new Date(e.start), day))
     .sort((a, b) => +new Date(a.start) - +new Date(b.start));
 
   // Map event.id -> matching todo, so each event card can tell
@@ -433,7 +467,7 @@ export function CalendarPanel({ dense = false }: { dense?: boolean }) {
 
   return (
     <div className="space-y-4">
-      <div className="flex items-center justify-between">
+      <div className="flex items-start justify-between gap-3">
         <div>
           <h3 className={cn("text-display", dense ? "text-xl" : "text-2xl")}>
             {day.toLocaleDateString([], { weekday: "long" })}
@@ -443,27 +477,80 @@ export function CalendarPanel({ dense = false }: { dense?: boolean }) {
             {events.length} events · {Math.round(busyMinutes / 60)}h booked
           </p>
         </div>
-        <div className="flex gap-1">
-          {[-1, 0, 1, 2, 3].map((o) => {
-            const d = new Date();
-            d.setDate(d.getDate() + o);
-            return (
-              <button
-                key={o}
-                onClick={() => setOffset(o)}
-                className={cn(
-                  "flex size-9 flex-col items-center justify-center rounded-lg border text-[0.65rem] transition-colors",
-                  o === offset
-                    ? "border-primary bg-primary/15 text-primary"
+        {/* "Today" jump — only visible when the user has navigated
+            away from today. The week strip itself is anchored to
+            the viewed day, so once you're in next week there's no
+            "today" cell in the strip to click; this button is the
+            way back. Hidden (rather than disabled) because for
+            today+0 it would just be visual noise. */}
+        {offset !== 0 && (
+          <button
+            onClick={() => setOffset(0)}
+            className="shrink-0 rounded-full border border-border bg-surface px-3 py-1.5 text-[0.7rem] font-medium text-muted-foreground transition-colors hover:text-foreground"
+          >
+            Today
+          </button>
+        )}
+      </div>
+
+      {/* Week strip — Sun → Sat, anchored to the viewed day so
+          navigating to next Wednesday shifts the strip to next
+          week too (matches Google/Apple Calendar). The single-
+          letter `narrow` weekday form we used previously collides
+          on T/T and S/S — switched to the first two letters of
+          `weekday: "short"` so the row is readable. Today gets a
+          small dot, the selected day gets the primary fill, and
+          the two states are independent so a user looking at
+          "yesterday" still sees today marked in the strip. */}
+      <div
+        className="flex gap-1"
+        role="group"
+        aria-label="Week"
+      >
+        {weekDays.map((d) => {
+          const daysFromToday = Math.round((+d - +today) / 86_400_000);
+          const isToday = daysFromToday === 0;
+          const isSelected = isSameDay(d, day);
+          // toLocaleDateString short → "Sunday" → "Su". Stable per
+          // locale, so this works in any of the project's supported
+          // languages without a hand-rolled label array.
+          const dow = d.toLocaleDateString([], { weekday: "short" }).slice(0, 2);
+          return (
+            <button
+              key={d.toISOString()}
+              onClick={() => setOffset(daysFromToday)}
+              aria-pressed={isSelected}
+              aria-current={isToday ? "date" : undefined}
+              title={d.toLocaleDateString([], {
+                weekday: "long",
+                month: "long",
+                day: "numeric",
+              })}
+              className={cn(
+                "relative flex flex-1 flex-col items-center justify-center rounded-lg border py-1.5 text-[0.65rem] transition-colors",
+                isSelected
+                  ? "border-primary bg-primary/15 text-primary"
+                  : isToday
+                    ? "border-primary/50 text-foreground hover:bg-accent"
                     : "border-border text-muted-foreground hover:text-foreground",
-                )}
-              >
-                <span>{d.toLocaleDateString([], { weekday: "narrow" })}</span>
-                <span className="text-xs">{d.getDate()}</span>
-              </button>
-            );
-          })}
-        </div>
+              )}
+            >
+              <span>{dow}</span>
+              <span className="text-xs">{d.getDate()}</span>
+              {/* Subtle today dot — only when today isn't already
+                  the selected day (selected already has the
+                  primary fill, so the dot would be redundant).
+                  Absolutely positioned so it doesn't reflow the
+                  cell when it appears/disappears. */}
+              {isToday && !isSelected && (
+                <span
+                  aria-hidden
+                  className="absolute bottom-0.5 left-1/2 size-1 -translate-x-1/2 rounded-full bg-primary"
+                />
+              )}
+            </button>
+          );
+        })}
       </div>
 
       <div className="space-y-2">

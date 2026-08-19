@@ -31,7 +31,7 @@ export function CommandPalette({
   const { start, pause, running, mode, setMode } = useFocus();
   const [query, setQuery] = useState("");
   const [sel, setSel] = useState(0);
-  const inputRef = useRef(null);
+  const inputRef = useRef<HTMLInputElement>(null);
 
   const ITEMS: CmdItem[] = [
     // ── Jump to panels ──────────────────────────────────────
@@ -39,7 +39,7 @@ export function CommandPalette({
     { id: "tasks",    label: "Tasks",    group: "Jump to", icon: <ListTodo />,    keywords: "tasks todo list",          shortcut: "⌘2", action: () => onNavigate?.("tasks") },
     { id: "calendar", label: "Calendar", group: "Jump to", icon: <CalendarDays />, keywords: "calendar events schedule",  shortcut: "⌘3", action: () => onNavigate?.("calendar") },
     { id: "blocklist",label: "Shield",   group: "Jump to", icon: <ShieldBan />,   keywords: "shield block site",         shortcut: "⌘4", action: () => onNavigate?.("blocklist") },
-    { id: "notes",    label: "Notes",    group: "Jump to", icon: <SquarePen />,   keywords: "notes write obsidian",       shortcut: "⌘5", action: () => onNavigate?.("notes") },
+    { id: "notes",    label: "Notes",    group: "Jump to", icon: <SquarePen />,   keywords: "notes write anytype",       shortcut: "⌘5", action: () => onNavigate?.("notes") },
     { id: "stats",    label: "Activity", group: "Jump to", icon: <TrendingUp />,  keywords: "stats heatmap activity",     shortcut: "⌘6", action: () => onNavigate?.("stats") },
     { id: "ambience", label: "Ambience", group: "Jump to", icon: <ImageIcon />,   keywords: "ambience background photo",  shortcut: "⌘7", action: () => onNavigate?.("ambience") },
     { id: "connect",  label: "Connect",  group: "Jump to", icon: <Plug />,        keywords: "integrations google notion", shortcut: "⌘8", action: () => onNavigate?.("integrations") },

@@ -24,7 +24,7 @@ export const Route = createFileRoute("/")({
       {
         name: "description",
         content:
-          "A Chrome extension and web workspace with a tunable pomodoro timer, site blocker, tagged to-dos, Google Calendar, notes synced to Obsidian or Notion, and a focus heatmap.",
+          "A Chrome extension and web workspace with a tunable pomodoro timer, site blocker, tagged to-dos, Google Calendar, notes synced to Anytype or Notion, and a focus heatmap.",
       },
       { property: "og:title", content: "Zhuoton — the focus layer for your browser" },
       {
@@ -45,9 +45,9 @@ const FEATURES = [
   { icon: ListTodo, title: "Tasks with tags", body: "Tag, estimate in pomodoros, filter, and pin one task to the timer ring." },
   { icon: CalendarDays, title: "Calendar, quieted", body: "Google Calendar rendered as a single calm column. Next event surfaces inside the timer." },
   { icon: TrendingUp, title: "Activity heatmap", body: "Nineteen weeks of focus minutes, streaks, and a weekly rhythm bar." },
-  { icon: SquarePen, title: "Notes that leave", body: "Write in the panel, push to your Obsidian vault or a Notion database." },
+  { icon: SquarePen, title: "Notes that leave", body: "Write in the panel, push to your Anytype vault or a Notion database." },
   { icon: ImageIcon, title: "Your own ambience", body: "Upload any photo or GIF, dial the scrim, and make the surface yours." },
-  { icon: Plug, title: "Two-way integrations", body: "Google Calendar for time, Obsidian or Notion for everything you write down." },
+  { icon: Plug, title: "Two-way integrations", body: "Google Calendar for time, Anytype or Notion for everything you write down." },
 ];
 
 const PRICING = [
@@ -64,7 +64,7 @@ const PRICING = [
     featured: true,
     items: [
       "Google Calendar sync",
-      "Obsidian / Notion two-way sync",
+      "Anytype / Notion two-way sync",
       "Unlimited history + heatmap",
       "Custom backgrounds & presets",
       "Cross-device state",
@@ -133,7 +133,7 @@ function Landing() {
           </h1>
           <p className="mx-auto mt-5 max-w-xl text-base text-muted-foreground">
             A tunable pomodoro, a shield that actually holds, tagged tasks, your calendar without
-            the noise, and notes that land in Obsidian or Notion. In-page when you need it. Full
+            the noise, and notes that land in Anytype or Notion. In-page when you need it. Full
             screen when you don't.
           </p>
           <div className="mt-9 flex flex-wrap items-center justify-center gap-3">

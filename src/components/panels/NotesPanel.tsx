@@ -5,7 +5,7 @@ import { cn } from "@/lib/utils";
 
 export function NotesPanel({ dense = false }: { dense?: boolean }) {
   const { state, saveNote, removeNote } = useFocus();
-  const vault = state.integrations?.vault ?? { connected: false, provider: "obsidian" as const };
+  const vault = state.integrations?.vault ?? { connected: false, provider: "anytype" as const };
   const [activeId, setActiveId] = useState<string | null>(state.notes[0]?.id ?? null);
   const active = state.notes.find((n) => n.id === activeId) ?? null;
   const [draft, setDraft] = useState<Note | null>(active);

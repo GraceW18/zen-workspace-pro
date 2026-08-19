@@ -8,7 +8,7 @@ export function IntegrationsPanel() {
   const { state, setIntegrations, update } = useFocus();
   const { google, vault } = state.integrations ?? {
     google: { connected: false, status: "disconnected" as const },
-    vault: { connected: false, status: "disconnected" as const, provider: "obsidian" as const },
+    vault: { connected: false, status: "disconnected" as const, provider: "anytype" as const },
   };
   // PRD §8.2.1 — distinct reconnect prompt on token expiry (401), never a
   // silent failure or a generic "Connect" that hides that this used to work.
@@ -75,7 +75,7 @@ export function IntegrationsPanel() {
         {
           id: Math.random().toString(36).slice(2, 10),
           title:
-            provider === "obsidian"
+            provider === "anytype"
               ? "Daily note → unchecked task: refine ICP list"
               : "Notion database → Ship pricing page",
           done: false,
@@ -164,7 +164,7 @@ export function IntegrationsPanel() {
         </div>
 
         <div className="flex gap-2">
-          {(["obsidian", "notion"] as const).map((p) => (
+          {(["anytype", "notion"] as const).map((p) => (
             <button
               key={p}
               onClick={() => setIntegrations({ vault: { ...vault, provider: p } })}
@@ -184,7 +184,7 @@ export function IntegrationsPanel() {
           value={vault.target ?? ""}
           onChange={(e) => setIntegrations({ vault: { ...vault, target: e.target.value } })}
           placeholder={
-            vault.provider === "obsidian"
+            vault.provider === "anytype"
               ? "Vault path — e.g. ~/Vault/Focus"
               : "Notion database URL"
           }
@@ -236,7 +236,7 @@ export function IntegrationsPanel() {
 
       <p className="text-[0.7rem] leading-relaxed text-muted-foreground">
         Google Calendar runs the real OAuth handshake (chrome.identity, read-only calendar.readonly
-        scope) when opened inside the installed extension. Vault sync (Notion/Obsidian) still links
+        scope) when opened inside the installed extension. Vault sync (Notion/Anytype) still links
         to a sample workspace here so you can walk the full flow ahead of PRD §12's build-out.
       </p>
     </div>
