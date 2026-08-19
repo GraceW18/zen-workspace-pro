@@ -218,6 +218,18 @@ export type Integrations = {
     status: IntegrationStatus;
     provider: "anytype" | "notion";
     target?: string;
+    /**
+     * Internal-integration secret for the Notion provider
+     * (starts with `secret_` / `ntn_`). Plaintext on disk in
+     * chrome.storage.local / localStorage. The standard
+     * Notion-SDK tradeoff — a personal focus tool on a
+     * trusted machine is the intended use case, and the
+     * alternative (re-paste on every reload) is annoying
+     * enough that the convenience wins. To rotate: revoke
+     * the integration at notion.so/profile/integrations
+     * and paste a new secret here.
+     */
+    notionToken?: string;
   };
 };
 

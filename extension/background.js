@@ -1,6 +1,5 @@
 // Zhuoton background service worker (MV3).
 // Owns the pomodoro clock and the site shield so both survive tab changes.
-
 // Load the shared types & defaults module. The JSDoc typedefs in there
 // are the canonical shapes for everything that crosses the
 // chrome.storage.local boundary — the webapp's src/lib/shared-types.ts
@@ -8,13 +7,11 @@
 // should touch both files in the same commit.
 importScripts("lib/shared-types.js");
 importScripts("config.js");
-
 const {
   SHIELD_DEFAULTS,
   TIMER_FIELDS,
   APP_STATE_KEY_FOR, // per-identity appState key (mirror of app-store.ts)
 } = globalThis.ZHUOTON_SHARED;
-
 // Defaults the extension seeds for the FULL timerState (timer-only
 // fields) on first install. SHIELD_DEFAULTS from the shared module
 // covers the shared shield fields — those merge in via the spread
@@ -27,7 +24,6 @@ const DEFAULTS = {
   ),
   ...SHIELD_DEFAULTS,
 };
-
 // ── Active identity tracking ───────────────────────────────────────────────
 //
 // The background is stateless across service-worker restarts, so the
@@ -51,7 +47,6 @@ chrome.storage.local.get(ACTIVE_AUTH_KEY, (got) => {
     activeIdentity = got[ACTIVE_AUTH_KEY];
   }
 });
-
 function setActiveIdentity(next) {
   activeIdentity = next;
   try {
@@ -60,7 +55,6 @@ function setActiveIdentity(next) {
     // Best-effort persistence. Memory is the source of truth.
   }
 }
-
 // Compute the namespaced appState key for the current identity.
 // Mirrors appStateKeyFor() in src/lib/app-store.ts. If the shared
 // module didn't ship a helper, fall back to the inline implementation
@@ -78,7 +72,6 @@ function currentAppStateKey() {
   }
   return "appState:anon";
 }
-
 // ── State read/write (per-identity) ─────────────────────────────────────────
 //
 // Timer fields stay in their own key (chrome.storage.local["timerState"]).
@@ -114,7 +107,6 @@ async function getState() {
     ...appStatePortion,
   };
 }
-
 async function setState(patch) {
   const current = await getState();
   const next = { ...current, ...patch };
@@ -141,7 +133,6 @@ async function setState(patch) {
   await broadcastState(next);
   return next;
 }
-
 function minutesFor(state, mode) {
   // The per-mode minutes are in appState.settings (per-user), not in
   // timerState (device-shared). Reading them from the right place is
@@ -151,7 +142,6 @@ function minutesFor(state, mode) {
   if (mode === "short") return settings.shortMinutes ?? 5;
   return settings.longMinutes ?? 20;
 }
-
 async function broadcastState(state) {
   try {
     const extId = chrome.runtime.id;
@@ -191,7 +181,6 @@ async function broadcastState(state) {
     // tabs API not available (e.g. service worker startup race) — ignore
   }
 }
-
 async function syncShield(state) {
   const shouldBlock = state.blockDuringFocusOnly
     ? state.running && state.mode === "focus"
@@ -213,7 +202,6 @@ async function syncShield(state) {
     : [];
   await chrome.declarativeNetRequest.updateDynamicRules({ removeRuleIds, addRules });
 }
-
 async function startTimer(mode) {
   const state = await getState();
   const m = mode || state.mode;
@@ -224,7 +212,6 @@ async function startTimer(mode) {
   chrome.alarms.create("zhuoton-interval", { when: endsAt });
   return setState({ mode: m, running: true, endsAt, pausedRemaining: null });
 }
-
 async function stopTimer() {
   chrome.alarms.clear("zhuoton-interval");
   const state = await getState();
@@ -232,7 +219,6 @@ async function stopTimer() {
   const pausedRemaining = state.endsAt ? Math.max(0, state.endsAt - Date.now()) : null;
   return setState({ running: false, endsAt: null, pausedRemaining });
 }
-
 chrome.alarms.onAlarm.addListener(async (alarm) => {
   if (alarm.name !== "zhuoton-interval") return;
   const state = await getState();
@@ -254,7 +240,6 @@ chrome.alarms.onAlarm.addListener(async (alarm) => {
     message: "Interval finished.",
   });
 });
-
 // OAuth relay — the only place in the extension that has access to
 // chrome.identity. The webapp page can't call it directly (not in the
 // extension's origin, not in the content-script API surface), so the
@@ -285,7 +270,6 @@ function handleConnectGoogle(sendResponse) {
     sendResponse({ ok: false, error: e instanceof Error ? e.message : String(e) });
   }
 }
-
 function handleGetSilentToken(sendResponse) {
   chrome.identity.getAuthToken({ interactive: false }, (token) => {
     if (chrome.runtime.lastError || !token) {
@@ -295,7 +279,6 @@ function handleGetSilentToken(sendResponse) {
     sendResponse({ ok: true, token });
   });
 }
-
 function handleDisconnectGoogle(token, sendResponse) {
   if (!token) {
     sendResponse({ ok: true });
@@ -313,7 +296,6 @@ function handleDisconnectGoogle(token, sendResponse) {
     sendResponse({ ok: true });
   });
 }
-
 // Clears EVERY cached OAuth token Chrome is holding for this extension
 // (not just one token value). Unlike handleDisconnectGoogle, this does
 // NOT call Google's /revoke endpoint — the grant stays alive server-side,
@@ -332,7 +314,253 @@ function handleClearIdentityCache(sendResponse) {
     sendResponse({ ok: false, error: e instanceof Error ? e.message : String(e) });
   }
 }
-
+// ── Anytype bridge ──────────────────────────────────────────────────────────
+//
+// The Anytype desktop app exposes a localhost HTTP API (default
+// localhost:31009) that the webapp page cannot reach — it lives in a
+// different origin and the page has no host permissions. So the page
+// (anytype-bridge.ts) posts message types over the existing
+// content-script bridge and we perform the actual fetches here in the
+// service worker, which is the only context the manifest grants
+// http://localhost:31009/* to.
+//
+// Auth shape: a 4-digit code challenge (POST /v1/auth/challenges
+// returns a challenge_id; the user reads the 4-digit code from the
+// Anytype desktop app's own auth dialog, then we POST
+// /v1/auth/api_keys with {challenge_id, code} and get back an api_key).
+// The api_key is stored in chrome.storage.local under "anytypeApiKey"
+// — never in the per-identity appState slot, because the API key is
+// bound to the local Anytype install (not the Zhuoton user) and is
+// shared across Zhuoton identities on the same machine.
+//
+// On disconnect we drop the api_key + the cached space list but do
+// NOT call any revoke endpoint (Anytype's local API has no
+// token-revoke concept — the key just stops being usable when the
+// user logs out of Anytype, or when the user explicitly deletes the
+// key from Anytype's API settings).
+const ANYTYPE_BASE = "http://localhost:31009";
+const ANYTYPE_API_KEY_STORAGE = "anytypeApiKey";
+const ANYTYPE_SPACES_CACHE_STORAGE = "anytypeSpacesCache";
+function readAnytypeApiKey() {
+  return new Promise((resolve) => {
+    chrome.storage.local.get(ANYTYPE_API_KEY_STORAGE, (got) => {
+      resolve(got && got[ANYTYPE_API_KEY_STORAGE] ? got[ANYTYPE_API_KEY_STORAGE] : null);
+    });
+  });
+}
+function writeAnytypeApiKey(apiKey) {
+  return new Promise((resolve) => {
+    if (apiKey) {
+      chrome.storage.local.set({ [ANYTYPE_API_KEY_STORAGE]: apiKey }, () => resolve());
+    } else {
+      chrome.storage.local.remove(ANYTYPE_API_KEY_STORAGE, () => resolve());
+    }
+  });
+}
+function readAnytypeSpacesCache() {
+  return new Promise((resolve) => {
+    chrome.storage.local.get(ANYTYPE_SPACES_CACHE_STORAGE, (got) => {
+      resolve(got && got[ANYTYPE_SPACES_CACHE_STORAGE] ? got[ANYTYPE_SPACES_CACHE_STORAGE] : null);
+    });
+  });
+}
+function writeAnytypeSpacesCache(spaces) {
+  return new Promise((resolve) => {
+    if (Array.isArray(spaces)) {
+      chrome.storage.local.set(
+        { [ANYTYPE_SPACES_CACHE_STORAGE]: { spaces, cachedAt: new Date().toISOString() } },
+        () => resolve(),
+      );
+    } else {
+      chrome.storage.local.remove(ANYTYPE_SPACES_CACHE_STORAGE, () => resolve());
+    }
+  });
+}
+// Anytype API version header. The API is versioned per release
+// (2025-11-08 is current); pinning it here makes a future Anytype
+// upgrade that breaks the shape a loud failure on the first call
+// rather than a silent mismatch.
+const ANYTYPE_VERSION = "2025-11-08";
+async function anytypeFetch(path, { method = "GET", body, apiKey, timeoutMs = 8000 } = {}) {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+  try {
+    const headers = {
+      "Anytype-Version": ANYTYPE_VERSION,
+      Accept: "application/json",
+    };
+    if (apiKey) headers.Authorization = `Bearer ${apiKey}`;
+    if (body !== undefined) headers["Content-Type"] = "application/json";
+    const res = await fetch(`${ANYTYPE_BASE}${path}`, {
+      method,
+      headers,
+      body: body !== undefined ? JSON.stringify(body) : undefined,
+      signal: ctrl.signal,
+    });
+    return res;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+// Translate a fetch failure into a structured error kind the page can
+// render with the right copy. Distinguishing these is what lets the
+// UI say "open the Anytype desktop app" (no-anytype) vs "your API
+// key expired, reconnect" (auth) vs "Anytype is unresponsive" (network)
+// without the user having to guess.
+function classifyAnytypeError(e) {
+  const msg = e instanceof Error ? e.message : String(e);
+  if (/aborted|abort/i.test(msg)) {
+    return { kind: "network", message: "Anytype did not respond in time. Is the desktop app running and idle?" };
+  }
+  if (/failed to fetch|networkerror|load failed/i.test(msg)) {
+    return { kind: "no-anytype", message: "Can't reach Anytype. Open the Anytype desktop app and try again." };
+  }
+  return { kind: "network", message: msg };
+}
+// POST /v1/auth/challenges — returns the challenge_id the user must
+// match against the 4-digit code shown in the Anytype desktop app.
+async function handleAnytypeChallenge(payload, sendResponse) {
+  try {
+    const appName = (payload && typeof payload.appName === "string" && payload.appName.trim())
+      ? payload.appName.trim()
+      : "Zhuoton";
+    const res = await anytypeFetch("/v1/auth/challenges", {
+      method: "POST",
+      body: { app_name: appName },
+    });
+    if (!res.ok) {
+      sendResponse({ ok: false, kind: "network", error: `Anytype challenge endpoint returned ${res.status}.` });
+      return;
+    }
+    const data = await res.json();
+    if (!data || typeof data.challenge_id !== "string") {
+      sendResponse({ ok: false, kind: "network", error: "Anytype challenge response missing challenge_id." });
+      return;
+    }
+    sendResponse({ ok: true, challengeId: data.challenge_id });
+  } catch (e) {
+    const err = classifyAnytypeError(e);
+    sendResponse({ ok: false, ...err });
+  }
+}
+// POST /v1/auth/api_keys — exchanges challenge_id + 4-digit code for
+// the persistent api_key. On success we cache the key in
+// chrome.storage.local so subsequent calls don't need to re-challenge.
+async function handleAnytypeCreateApiKey(payload, sendResponse) {
+  try {
+    const challengeId = payload && typeof payload.challengeId === "string" ? payload.challengeId : null;
+    const code = payload && typeof payload.code === "string" ? payload.code.trim() : null;
+    if (!challengeId || !code) {
+      sendResponse({ ok: false, kind: "auth", error: "Both a challenge id and the 4-digit code are required." });
+      return;
+    }
+    if (!/^\d{4}$/.test(code)) {
+      sendResponse({ ok: false, kind: "auth", error: "The code from Anytype is exactly 4 digits." });
+      return;
+    }
+    const res = await anytypeFetch("/v1/auth/api_keys", {
+      method: "POST",
+      body: { challenge_id: challengeId, code },
+    });
+    if (res.status === 400 || res.status === 401 || res.status === 403) {
+      // Most common cause: the user typed the wrong 4 digits, or the
+      // challenge expired. Anytype's exact status code varies between
+      // versions; 400 / 401 / 403 all map to "your input is wrong" in
+      // the UI.
+      sendResponse({ ok: false, kind: "auth", error: "Anytype rejected the 4-digit code. Double-check the digits shown in the Anytype desktop app and try again." });
+      return;
+    }
+    if (!res.ok) {
+      sendResponse({ ok: false, kind: "network", error: `Anytype returned ${res.status} when creating the API key.` });
+      return;
+    }
+    const data = await res.json();
+    if (!data || typeof data.api_key !== "string") {
+      sendResponse({ ok: false, kind: "network", error: "Anytype response missing api_key." });
+      return;
+    }
+    await writeAnytypeApiKey(data.api_key);
+    // Invalidate any stale space cache from a previous connection.
+    await writeAnytypeSpacesCache(null);
+    sendResponse({ ok: true });
+  } catch (e) {
+    const err = classifyAnytypeError(e);
+    sendResponse({ ok: false, ...err });
+  }
+}
+// Generic authenticated Anytype API call — page sends method + path +
+// optional body, we attach the bearer token and forward. This is the
+// hot path for listSpaces / createObject and any future read or write
+// the page needs.
+async function handleAnytypeApiCall(payload, sendResponse) {
+  try {
+    const apiKey = await readAnytypeApiKey();
+    if (!apiKey) {
+      sendResponse({ ok: false, kind: "auth", error: "Not connected to Anytype. Click Connect in the Integrations panel first." });
+      return;
+    }
+    const method = (payload && typeof payload.method === "string") ? payload.method.toUpperCase() : "GET";
+    const path = payload && typeof payload.path === "string" ? payload.path : null;
+    if (!path || !path.startsWith("/")) {
+      sendResponse({ ok: false, kind: "network", error: "Anytype API call needs an absolute path starting with '/'." });
+      return;
+    }
+    const res = await anytypeFetch(path, {
+      method,
+      body: payload.body,
+      apiKey,
+    });
+    if (res.status === 401 || res.status === 403) {
+      // The cached api_key is no longer valid (user logged out of
+      // Anytype, or deleted the key from Anytype's settings). Drop
+      // the key so the page is forced back to the connect flow on
+      // its next render — a "still thinks it's connected" state
+      // would be worse than an honest disconnect.
+      await writeAnytypeApiKey(null);
+      await writeAnytypeSpacesCache(null);
+      sendResponse({ ok: false, kind: "auth", error: "Anytype rejected the API key. Reconnect from the Integrations panel." });
+      return;
+    }
+    // Pass through the raw body — some endpoints (object creation)
+    // return the created object, some (space listing) return a
+    // typed array. The page-side wrapper knows which shape it
+    // expects and parses accordingly. We do NOT pre-parse here
+    // because JSON parse failure on Anytype's side would mask the
+    // upstream status code.
+    const text = await res.text();
+    sendResponse({
+      ok: res.ok,
+      status: res.status,
+      body: text,
+      // Refresh the space cache opportunistically whenever the
+      // page lists spaces. Any other call type returns the cache
+      // untouched.
+      ...(path === "/v1/spaces" && res.ok ? { refreshSpacesCache: true } : {}),
+    });
+    if (path === "/v1/spaces" && res.ok) {
+      try {
+        const parsed = JSON.parse(text);
+        if (parsed && Array.isArray(parsed.data)) {
+          await writeAnytypeSpacesCache(parsed.data);
+        }
+      } catch {
+        // Body wasn't JSON; skip the cache update.
+      }
+    }
+  } catch (e) {
+    const err = classifyAnytypeError(e);
+    sendResponse({ ok: false, ...err });
+  }
+}
+// Forget the cached api_key + space cache. Called from the
+// IntegrationsPanel "Disconnect" button. Doesn't try to talk to
+// Anytype — there's no revoke endpoint, and the local key just
+// stops working the moment Anytype's desktop app is signed out.
+async function handleAnytypeDisconnect(_payload, sendResponse) {
+  await writeAnytypeApiKey(null);
+  await writeAnytypeSpacesCache(null);
+  sendResponse({ ok: true });
+}
 // Update the active identity from a page-side AUTH_CHANGED ping.
 // Idempotent — re-pinging the same identity is a no-op.
 async function handleAuthChanged(payload) {
@@ -345,7 +573,6 @@ async function handleAuthChanged(payload) {
   }
   return { ok: true, identity: next };
 }
-
 function normalizeIdentity(payload) {
   if (!payload || typeof payload !== "object") return GUEST_IDENTITY;
   const mode = payload.mode;
@@ -363,7 +590,6 @@ function normalizeIdentity(payload) {
   // page confirms who it is.
   return { mode: "anonymous", userId: null };
 }
-
 chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
   (async () => {
     if (msg.type === "GET_STATE") {
@@ -396,11 +622,26 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
       handleClearIdentityCache(sendResponse);
       return;
     }
+    else if (msg.type === "ANYTYPE_CHALLENGE") {
+      handleAnytypeChallenge(msg, sendResponse);
+      return;
+    }
+    else if (msg.type === "ANYTYPE_CREATE_API_KEY") {
+      handleAnytypeCreateApiKey(msg, sendResponse);
+      return;
+    }
+    else if (msg.type === "ANYTYPE_API_CALL") {
+      handleAnytypeApiCall(msg, sendResponse);
+      return;
+    }
+    else if (msg.type === "ANYTYPE_DISCONNECT") {
+      handleAnytypeDisconnect(msg, sendResponse);
+      return;
+    }
     else sendResponse(null);
   })();
   return true; // keep the message channel open for async sendResponse
 });
-
 chrome.runtime.onInstalled.addListener(async () => {
   await setState({});
   // PRD §8.2.3 (background sync) — keep the calendar event cache warm
@@ -412,7 +653,6 @@ chrome.runtime.onInstalled.addListener(async () => {
   // in storage rather than a consent screen.
   chrome.alarms.create("zhuoton-calendar-sync", { periodInMinutes: 2 });
 });
-
 // Background calendar sync — runs from chrome.alarms so the workspace
 // tab / popup doesn't have to be open for the cache to stay current.
 // PRD §8.2.3 specifically calls out the "I added an event in Google
@@ -428,7 +668,6 @@ async function syncCalendarInBackground() {
     const google = appState.integrations.google;
     const selectedCalendars = google.selectedCalendars;
     if (!selectedCalendars || selectedCalendars.length === 0) return;
-
     // Silent token — never pops a consent screen. If it's gone, that
     // itself is the expiry signal, so we mark status="expired" in
     // storage and let the page's useFocus + onChanged listener pick
@@ -456,7 +695,6 @@ async function syncCalendarInBackground() {
       }
       return;
     }
-
     // Same time window the page uses (today − 1 day .. today + 6 days)
     // so the events we cache here match what CalendarPanel would fetch
     // on a cold open. A 401 anywhere flips the whole batch to "expired"
@@ -471,7 +709,6 @@ async function syncCalendarInBackground() {
       orderBy: "startTime",
       maxResults: "50",
     });
-
     const results = await Promise.all(
       selectedCalendars.map(async (cal) => {
         const res = await fetch(
@@ -496,7 +733,6 @@ async function syncCalendarInBackground() {
         return { events };
       }),
     );
-
     if (results.some((r) => r.expired)) {
       if (google.status !== "expired") {
         await chrome.storage.local.set({
@@ -511,11 +747,9 @@ async function syncCalendarInBackground() {
       }
       return;
     }
-
     const events = results
       .flatMap((r) => r.events)
       .sort((a, b) => +new Date(a.start) - +new Date(b.start));
-
     await chrome.storage.local.set({
       [appKey]: {
         ...appState,
@@ -532,7 +766,6 @@ async function syncCalendarInBackground() {
     // network blip; the next successful tick will reconcile.
   }
 }
-
 chrome.alarms.onAlarm.addListener((alarm) => {
   if (alarm.name === "zhuoton-calendar-sync") {
     void syncCalendarInBackground();

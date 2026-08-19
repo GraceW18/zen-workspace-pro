@@ -13,7 +13,8 @@
     "identity"
   ],
   "host_permissions": [
-    "https://*.googleapis.com/*"
+    "https://*.googleapis.com/*",
+    "http://localhost:31009/*"
   ],
   "oauth2": {
     "client_id": "278175761038-c1udcs68ftke7mim5cb7su1j0q993k8o.apps.googleusercontent.com",

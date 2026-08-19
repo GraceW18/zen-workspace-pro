@@ -33,7 +33,6 @@
   //     matches our content_scripts.matches anyway) — the embedded
   //     webapp's window.postMessage calls are local to that iframe's
   //     window, so they can't leak into the embedder's window.
-
   // background -> page
   chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
     if (msg && msg.source === "zhuoton-extension") {
@@ -45,7 +44,6 @@
     }
     return false; // synchronous response
   });
-
   // Message types the page can ask the background to perform on its
   // behalf. Each one is forwarded to chrome.runtime.sendMessage and the
   // response is mirrored back to the page as <TYPE>_RESPONSE with the
@@ -62,14 +60,21 @@
     "DISCONNECT_GOOGLE",
     "CLEAR_IDENTITY_CACHE",
     "AUTH_CHANGED",
+    // Anytype bridge — the page's anytype-bridge.ts posts these
+    // and the background's handlers do the actual localhost:31009
+    // fetch (the only context that has the host permission). Each
+    // request is correlated back via <TYPE>_RESPONSE + requestId,
+    // same shape as the Google-OAuth ones above.
+    "ANYTYPE_CHALLENGE",
+    "ANYTYPE_CREATE_API_KEY",
+    "ANYTYPE_API_CALL",
+    "ANYTYPE_DISCONNECT",
   ]);
-
   // page -> background
   window.addEventListener("message", (ev) => {
     if (ev.source !== window) return;
     if (!ev.data || ev.data.source !== "zhuoton-webapp") return;
     if (!RELAYED_TO_BG.has(ev.data.type)) return;
-
     const { source: _src, type, requestId, ...payload } = ev.data;
     chrome.runtime.sendMessage({ type, ...payload }, (response) => {
       // chrome.runtime.sendMessage reports runtime errors via

@@ -128,6 +128,9 @@ export interface AppState {
       status: "disconnected" | "connected" | "expired";
       provider: "anytype" | "notion";
       target?: string;
+      // Notion internal-integration secret. See Integrations.vault
+      // in focus-store.tsx for the security model.
+      notionToken?: string;
     };
   };
 }
@@ -485,6 +488,16 @@ export function hydrateAppState(stored: AppState | null): AppState {
         provider: stored.integrations?.vault?.provider ?? "anytype",
         ...(stored.integrations?.vault?.target !== undefined
           ? { target: stored.integrations.vault.target }
+          : {}),
+        // Pass the stored Notion secret through unchanged. The
+        // vault shape uses `target` to carry the parent page id
+        // for both Anytype and Notion; the token is Notion-only.
+        // We only spread it if the user is on the Notion path —
+        // carrying an orphan token when the provider is Anytype
+        // would just be dead bytes in storage.
+        ...(stored.integrations?.vault?.provider === "notion" &&
+        typeof stored.integrations.vault.notionToken === "string"
+          ? { notionToken: stored.integrations.vault.notionToken }
           : {}),
       },
     },
