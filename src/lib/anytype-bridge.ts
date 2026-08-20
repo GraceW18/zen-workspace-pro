@@ -67,11 +67,14 @@ export class AnytypeBridgeError extends Error {
 // Mirrors google-calendar.ts: the page posts a window message, the
 // content-script bridge relays it to the background, and the
 // background's response is mirrored back as <TYPE>_RESPONSE with
-// the matching requestId. Same shape and the same 5-minute bridge
-// timeout (interactive consent / network blip on a slow machine can
-// take a while; truly hung bridges should still surface as an error
-// rather than a frozen panel).
-const BRIDGE_TIMEOUT_MS = 5 * 60 * 1000;
+// the matching requestId.
+//
+// Bridge timeout: 10s. The old 5-minute timeout was way too long
+// for a local round-trip (background fetch to localhost:31009 +
+// postMessage relay is well under a second on a working setup).
+// 10s leaves headroom for a cold start / busy machine while still
+// surfacing a real "bridge dead" error in seconds, not minutes.
+const BRIDGE_TIMEOUT_MS = 10 * 1000;
 type BridgeResponse =
   | { ok: true; [k: string]: unknown }
   | { ok: false; kind?: string; error?: string };
@@ -111,7 +114,15 @@ function callBridge<T extends BridgeResponse>(
   return new Promise<T>((resolve, reject) => {
     const requestId = Math.random().toString(36).slice(2, 12);
     const onMessage = (ev: MessageEvent) => {
-      if (ev.source !== window) return;
+      // NOTE: do NOT gate on `ev.source !== window` here. The
+      // response is posted from the content script's ISOLATED world
+      // (see extension/webapp-bridge.js), and in Manifest V3 the
+      // isolated `window` is a different object from the page's
+      // MAIN-world `window`. `ev.source` will never `===` the
+      // page's `window`, so the old check rejected every response
+      // and the bridge timed out on every call. The
+      // `d.source === "zhuoton-extension"` guard below already
+      // filters out anything not from our extension.
       const d = ev.data;
       if (!d || d.source !== "zhuoton-extension") return;
       if (d.type !== type + "_RESPONSE") return;
@@ -142,7 +153,7 @@ function callBridge<T extends BridgeResponse>(
       reject(
         new AnytypeBridgeError(
           "no-bridge",
-          "Anytype export timed out — the extension's content script is not loaded on this page. Reload after rebuilding the extension, or open the app from the extension popup.",
+          "Zhuoton browser extension isn't responding. If you haven't installed it yet, load it as an unpacked extension from the project's `extension/` folder, then reload this page.",
         ),
       );
     }, BRIDGE_TIMEOUT_MS);

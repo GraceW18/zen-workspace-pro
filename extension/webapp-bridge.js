@@ -70,9 +70,16 @@
     "ANYTYPE_API_CALL",
     "ANYTYPE_DISCONNECT",
   ]);
-  // page -> background
+  // page -> background.
+  // NOTE: do NOT gate on `ev.source !== window` here. In Manifest V3 the
+  // content script runs in the ISOLATED world, so its `window` is a
+  // separate object from the page's MAIN-world window. `ev.source`
+  // (the page's window) will never `===` the isolated `window`, which
+  // meant the previous check rejected every single page->bg message.
+  // The `ev.data.source === "zhuoton-webapp"` guard below already
+  // filters out anything that isn't from our webapp, so the source
+  // identity check is redundant here.
   window.addEventListener("message", (ev) => {
-    if (ev.source !== window) return;
     if (!ev.data || ev.data.source !== "zhuoton-webapp") return;
     if (!RELAYED_TO_BG.has(ev.data.type)) return;
     const { source: _src, type, requestId, ...payload } = ev.data;

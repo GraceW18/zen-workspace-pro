@@ -47,8 +47,10 @@ const REVOKE_URL = "https://oauth2.googleapis.com/revoke";
 // Interactive consent can take a while (user reads the screen, switches
 // tabs, types a password) so this is generous, but not infinite — a
 // truly hung bridge should still surface as an error rather than hang
-// the panel forever.
-const BRIDGE_TIMEOUT_MS = 5 * 60 * 1000;
+// the panel forever. 10s is plenty for the local round-trip; OAuth
+// consent is handled by the background polling chrome.identity, not by
+// holding this promise open.
+const BRIDGE_TIMEOUT_MS = 10 * 1000;
 
 // The Chrome extension API is injected at runtime and is not available in
 // the webapp's TypeScript environment.
@@ -102,7 +104,13 @@ async function callBridge<T extends { ok: boolean; error?: string }>(
   return new Promise<T>((resolve, reject) => {
     const requestId = Math.random().toString(36).slice(2, 12);
     const onMessage = (ev: MessageEvent) => {
-      if (ev.source !== window) return;
+      // NOTE: do NOT gate on `ev.source !== window` here. Same
+      // ISOLATED-world gotcha as anytype-bridge.ts: the response is
+      // posted from the content script's ISOLATED world, so
+      // `ev.source` (the isolated window) is never `===` the page's
+      // MAIN-world `window`. The `d.source === "zhuoton-extension"`
+      // guard below already filters out anything not from our
+      // extension.
       const d = ev.data;
       if (!d || d.source !== "zhuoton-extension") return;
       if (d.type !== type + "_RESPONSE") return;

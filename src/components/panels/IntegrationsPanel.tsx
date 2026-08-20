@@ -211,10 +211,17 @@ export function IntegrationsPanel() {
   // app and types them in.
   const startAnytypeConnect = async () => {
     setAnytypeError(null);
-    if (!bridgeAvailable) {
-      setAnytypeError("Open the app from the extension popup — the content script isn't loaded on this page yet.");
-      return;
-    }
+    // Don't pre-check `bridgeAvailable` here. That flag is set
+    // from `hasAnytypeBridge()`, which probes for
+    // `globalThis.chrome.runtime.id` — but inside the extension
+    // popup's iframe, the page is just a regular web context and
+    // `chrome.runtime.id` is undefined, so the flag is always
+    // false even when the user IS in the popup and the content
+    // script IS loaded. Pre-checking made the Connect button
+    // look dead with a confusing "open the extension popup"
+    // message. Instead, just call through; the bridge call has a
+    // 10s timeout that surfaces a real "extension not responding"
+    // error if the content script is actually missing.
     setConnectStep("busy");
     try {
       const { challengeId: id } = await anytypeRequestChallenge("Zhuoton");
@@ -227,7 +234,7 @@ export function IntegrationsPanel() {
           ? e.kind === "no-anytype"
             ? "Can't reach Anytype — open the Anytype desktop app and try again."
             : e.kind === "no-bridge"
-              ? "Extension bridge isn't loaded. Reload the app from the extension popup."
+              ? "Zhuoton browser extension isn't responding. If you haven't installed it yet, load it as an unpacked extension from the project's `extension/` folder, then reload this page."
               : e.message
           : "Failed to start the Anytype connection.",
       );

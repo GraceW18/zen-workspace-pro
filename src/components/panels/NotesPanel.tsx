@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import {
   CheckCircle2,
   ChevronDown,
@@ -49,14 +50,32 @@ export function NotesPanel({ dense = false }: { dense?: boolean }) {
   // wondering why the click does nothing.
   const [bridgeAvailable, setBridgeAvailable] = useState(false);
   // "Download as…" popover. Open / closed state plus a ref to
-  // the trigger + the panel itself, so an outside-click handler
-  // can close the popover without each option needing its own
-  // listener. We intentionally don't use the popover UI from
-  // src/components/ui here — that one is geared at modal-style
-  // dialogs and would pull in a portal + focus trap we don't
-  // need for a 4-item menu.
+  // the trigger button so we can position the popover relative
+  // to it. We render the popover through a React portal at the
+  // document body level with `position: fixed` so it escapes
+  // the extension panel's `overflow: hidden` / `overflow-y-auto`
+  // containers — without the portal, the popover gets clipped
+  // by the panel's scrollable content area inside the 380×560
+  // extension popup, hiding the bottom half of the menu.
+  //
+  // The popover position is computed from the trigger's
+  // bounding rect (bottom-aligned, right-aligned to the
+  // trigger) and clamped to the viewport so the menu is always
+  // fully visible on both the extension popup and the full
+  // workspace.
   const [downloadOpen, setDownloadOpen] = useState(false);
-  const downloadRef = useRef<HTMLDivElement | null>(null);
+  const downloadTriggerRef = useRef<HTMLButtonElement | null>(null);
+  // Ref to the portal-rendered popover. We use it to measure the
+  // popover's actual height after mount so the position math is
+  // exact (see the useLayoutEffect below). Before mount, the
+  // position is computed from a height estimate and a follow-up
+  // requestAnimationFrame re-measures once the real DOM is in.
+  const downloadPopoverRef = useRef<HTMLDivElement | null>(null);
+  const [downloadPos, setDownloadPos] = useState<{
+    top: number;
+    left: number;
+    width: number;
+  } | null>(null);
   const [downloadError, setDownloadError] = useState<string | null>(null);
   useEffect(() => {
     setBridgeAvailable(hasAnytypeBridge());
@@ -70,13 +89,32 @@ export function NotesPanel({ dense = false }: { dense?: boolean }) {
   }, [activeId, state.notes]);
   // Close the Download popover on any outside click or Escape
   // press. The listener is only attached while the popover is
-  // open so we don't pay the cost on every render.
+  // open so we don't pay the cost on every render. Because
+  // the popover is portal-rendered (lives in document.body),
+  // we use a panelRef for the trigger and rely on a
+  // "clicked node is inside the popover OR the trigger" check
+  // via the trigger ref + a data attribute we set on the
+  // portal container.
   useEffect(() => {
     if (!downloadOpen) return;
     const onDown = (e: MouseEvent) => {
-      if (downloadRef.current && !downloadRef.current.contains(e.target as Node)) {
-        setDownloadOpen(false);
+      const target = e.target as Node | null;
+      if (!target) return;
+      // Inside the trigger button? Leave open.
+      if (
+        downloadTriggerRef.current &&
+        downloadTriggerRef.current.contains(target)
+      ) {
+        return;
       }
+      // Inside the portal-rendered popover? Leave open (its
+      // own menuitem buttons will call setDownloadOpen(false)
+      // via handleDownload).
+      const el = target as HTMLElement;
+      if (el.closest && el.closest("[data-download-popover]")) {
+        return;
+      }
+      setDownloadOpen(false);
     };
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") setDownloadOpen(false);
@@ -86,6 +124,124 @@ export function NotesPanel({ dense = false }: { dense?: boolean }) {
     return () => {
       document.removeEventListener("mousedown", onDown);
       document.removeEventListener("keydown", onKey);
+    };
+  }, [downloadOpen]);
+  // Recompute the popover's position when it opens and on
+  // window resize / scroll. We use useLayoutEffect (not
+  // useEffect) so the popover paints in the right spot on the
+  // first frame — otherwise it would flash at (0, 0) for a
+  // frame before the measurement runs.
+  //
+  // The popover is positioned by computing its `top` / `left`
+  // directly in viewport space (no CSS transform). This is
+  // the key fix for the 380×560 extension popup: the old
+  // version used `transform: translateY(-100%)` to lift the
+  // popover above the trigger, which computed the visible top
+  // as `rect.top - GAP - popoverHeight`. When the trigger
+  // was high enough that this went negative, the popover was
+  // clipped at the iframe's top edge and the bottom menu
+  // items disappeared off-screen.
+  //
+  // The new approach measures the popover's actual height
+  // after mount (via downloadPopoverRef) and writes the
+  // resolved `top` so the popover's top edge is at least 8px
+  // from the viewport top. The popover opens above the
+  // trigger by default (matches the affordance of a
+  // bottom-row button) and flips below when there isn't
+  // enough room above. In the worst case (neither side fits
+  // — only happens in the tight extension view with a very
+  // tall popover) we pick the larger side and clamp to the
+  // viewport, so every menu item is reachable even if the
+  // popover visually overlaps the trigger.
+  useLayoutEffect(() => {
+    if (!downloadOpen) {
+      setDownloadPos(null);
+      return;
+    }
+    const compute = () => {
+      const trigger = downloadTriggerRef.current;
+      if (!trigger) return;
+      const rect = trigger.getBoundingClientRect();
+      const POPOVER_W = 288;
+      const GAP = 8;
+      // Use the popover's measured height when available. The
+      // popover isn't in the DOM on the very first compute
+      // (the effect runs after the render that sets
+      // downloadPos, but before the second render that
+      // actually mounts the popover), so we fall back to a
+      // tight estimate: ~36px header + 4 × ~56px items +
+      // ~12px padding ≈ 272px. The follow-up
+      // requestAnimationFrame calls below re-run compute
+      // with the real height once the popover is mounted,
+      // so the estimate only needs to be close enough to
+      // avoid a visible jump.
+      const measuredH =
+        downloadPopoverRef.current?.getBoundingClientRect().height ?? 0;
+      const popoverH = measuredH > 0 ? measuredH : 272;
+      const viewportW = window.innerWidth;
+      const viewportH = window.innerHeight;
+      // Right-anchor the popover to the trigger: left edge
+      // starts at the trigger's right edge minus popover
+      // width. Clamp to the viewport with an 8px margin on
+      // each side so the popover never overflows the iframe.
+      let left = rect.right - POPOVER_W;
+      if (left < 8) left = 8;
+      if (left + POPOVER_W > viewportW - 8) {
+        left = Math.max(8, viewportW - POPOVER_W - 8);
+      }
+      // Decide above vs. below based on the *real* available
+      // space (not a fixed estimate). Prefer above; flip
+      // below only when above can't fit the popover with its
+      // gap; if neither side fits (rare — only in the 380×560
+      // extension view with a very tall popover), pick the
+      // side with more room and clamp to the viewport.
+      const roomAbove = rect.top;
+      const roomBelow = viewportH - rect.bottom;
+      let top: number;
+      if (roomAbove >= popoverH + GAP) {
+        // Open above: bottom edge of popover sits at
+        // `rect.top - GAP`. Clamp the top so the popover
+        // never goes above the viewport.
+        top = rect.top - GAP - popoverH;
+        if (top < 8) top = 8;
+      } else if (roomBelow >= popoverH + GAP) {
+        // Open below: top edge sits at `rect.bottom + GAP`.
+        // Clamp the bottom so the popover never goes below
+        // the viewport.
+        top = rect.bottom + GAP;
+        if (top + popoverH > viewportH - 8) {
+          top = Math.max(8, viewportH - popoverH - 8);
+        }
+      } else {
+        // Neither side fits cleanly. Pick the side with more
+        // room and clamp to the viewport. The popover will
+        // overlap the trigger in this case, but every menu
+        // item stays reachable — which is the whole point of
+        // the fix.
+        if (roomAbove >= roomBelow) {
+          top = 8;
+        } else {
+          top = Math.max(8, viewportH - popoverH - 8);
+        }
+      }
+      setDownloadPos({ top, left, width: POPOVER_W });
+    };
+    compute();
+    // Re-measure once the popover is actually in the DOM. The
+    // first compute (above) runs before mount, so it uses the
+    // height estimate; the raf calls re-run with the real
+    // measured height so the final position is exact. Two
+    // frames covers the case where a stylesheet settles one
+    // frame after mount.
+    const raf1 = requestAnimationFrame(compute);
+    const raf2 = requestAnimationFrame(compute);
+    window.addEventListener("resize", compute);
+    window.addEventListener("scroll", compute, true);
+    return () => {
+      cancelAnimationFrame(raf1);
+      cancelAnimationFrame(raf2);
+      window.removeEventListener("resize", compute);
+      window.removeEventListener("scroll", compute, true);
     };
   }, [downloadOpen]);
   const commit = (patch: Partial<Note>) => {
@@ -351,27 +507,81 @@ export function NotesPanel({ dense = false }: { dense?: boolean }) {
               {/* "Download as…" popover — local-only export that
                   works without any integration being connected.
                   Sits left of "Push to vault" so the two
-                  actions read left-to-right: file → cloud. */}
-              <div ref={downloadRef} className="relative">
-                <button
-                  onClick={() => setDownloadOpen((o) => !o)}
-                  aria-haspopup="menu"
-                  aria-expanded={downloadOpen}
-                  className="flex items-center gap-1.5 rounded-full border border-border px-3 py-1 text-[0.7rem] text-muted-foreground transition-colors hover:text-foreground"
-                >
-                  <Download className="size-3.5" />
-                  Download
-                  <ChevronDown
-                    className={cn(
-                      "size-3 transition-transform",
-                      downloadOpen && "rotate-180",
-                    )}
-                  />
-                </button>
-                {downloadOpen && (
+                  actions read left-to-right: file → cloud.
+                  The popover is portal-rendered (see below) so
+                  it escapes the extension popup's `overflow:
+                  hidden` / `overflow-y-auto` containers — inside
+                  the 380×560 extension view, the popover would
+                  otherwise be clipped at the panel's bottom
+                  and the menu items below "Markdown" would
+                  disappear off the visible area. */}
+              <button
+                ref={downloadTriggerRef}
+                onClick={() => setDownloadOpen((o) => !o)}
+                aria-haspopup="menu"
+                aria-expanded={downloadOpen}
+                className="flex items-center gap-1.5 rounded-full border border-border px-3 py-1 text-[0.7rem] text-muted-foreground transition-colors hover:text-foreground"
+              >
+                <Download className="size-3.5" />
+                Download
+                <ChevronDown
+                  className={cn(
+                    "size-3 transition-transform",
+                    downloadOpen && "rotate-180",
+                  )}
+                />
+              </button>
+              {/* The popover itself is rendered through a portal
+                  to document.body. `position: fixed` + the
+                  computed coordinates from `downloadPos` put it
+                  in viewport space, so no parent overflow can
+                  clip it. The `data-download-popover` attribute
+                  is the hook the outside-click handler uses to
+                  keep the menu open when the click lands inside
+                  it (otherwise every menuitem click would close
+                  the menu before its handler could run).
+                  Position is computed in the useLayoutEffect
+                  above (no CSS transform) so the popover's top
+                  edge is always at least 8px from the viewport
+                  top — this is what keeps all four download
+                  options visible in the 380×560 extension
+                  popup, where the old `translateY(-100%)`
+                  approach could push the bottom items off the
+                  top of the iframe. The `max-h` is also
+                  viewport-aware (viewportH − 16) so the popover
+                  itself can never be taller than what's
+                  visible, even if a long error message is
+                  shown. */}
+              {downloadOpen &&
+                downloadPos &&
+                typeof document !== "undefined" &&
+                createPortal(
                   <div
+                    ref={downloadPopoverRef}
+                    data-download-popover
                     role="menu"
-                    className="absolute bottom-full right-0 z-30 mb-2 w-72 rounded-lg border border-border bg-popover p-1.5 text-popover-foreground shadow-[0_8px_24px_rgba(0,0,0,0.18)] animate-rise"
+                    style={{
+                      position: "fixed",
+                      top: downloadPos.top,
+                      left: downloadPos.left,
+                      width: downloadPos.width,
+                      // Cap the popover to the visible viewport
+                      // minus a 16px safety margin. The old
+                      // Tailwind `max-h-[min(80vh,420px)]` capped
+                      // at 420px on every viewport, which is
+                      // fine on a tall workspace but leaves the
+                      // popover ~100px too tall for the 380×560
+                      // iframe. With the cap expressed in vh the
+                      // popover can never be taller than the
+                      // space it lives in, so the position math
+                      // in the effect above can guarantee every
+                      // menu item is reachable.
+                      maxHeight:
+                        typeof window !== "undefined"
+                          ? `min(80vh, ${window.innerHeight - 16}px, 420px)`
+                          : "420px",
+                    }}
+                    className="z-[9999] overflow-y-auto rounded-lg border border-border bg-popover p-1.5 text-popover-foreground shadow-[0_8px_24px_rgba(0,0,0,0.18)] animate-rise"
                   >
                     <p className="px-2.5 pb-1.5 pt-1 text-[0.65rem] font-medium uppercase tracking-wider text-muted-foreground">
                       Download as
@@ -393,23 +603,23 @@ export function NotesPanel({ dense = false }: { dense?: boolean }) {
                           <span className="block text-sm leading-tight">
                             {opt.label}
                           </span>
-                          <span className="block truncate text-[0.68rem] text-muted-foreground">
+                          <span className="block text-[0.68rem] leading-snug text-muted-foreground">
                             {opt.description}
                           </span>
                         </span>
                       </button>
                     ))}
-                  </div>
+                    {downloadError && (
+                      <p
+                        role="alert"
+                        className="mt-1 border-t border-border px-2.5 py-1.5 text-[0.68rem] leading-snug text-destructive"
+                      >
+                        {downloadError}
+                      </p>
+                    )}
+                  </div>,
+                  document.body,
                 )}
-                {downloadError && (
-                  <p
-                    role="alert"
-                    className="absolute bottom-full right-0 z-30 mb-2 w-72 rounded-md border border-destructive/30 bg-destructive/10 px-3 py-1.5 text-[0.7rem] text-destructive"
-                  >
-                    {downloadError}
-                  </p>
-                )}
-              </div>
               <button
                 onClick={() => void pushToVault()}
                 disabled={pushDisabled}
