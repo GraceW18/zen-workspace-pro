@@ -60,15 +60,6 @@
     "DISCONNECT_GOOGLE",
     "CLEAR_IDENTITY_CACHE",
     "AUTH_CHANGED",
-    // Anytype bridge — the page's anytype-bridge.ts posts these
-    // and the background's handlers do the actual localhost:31009
-    // fetch (the only context that has the host permission). Each
-    // request is correlated back via <TYPE>_RESPONSE + requestId,
-    // same shape as the Google-OAuth ones above.
-    "ANYTYPE_CHALLENGE",
-    "ANYTYPE_CREATE_API_KEY",
-    "ANYTYPE_API_CALL",
-    "ANYTYPE_DISCONNECT",
   ]);
   // page -> background.
   // NOTE: do NOT gate on `ev.source !== window` here. In Manifest V3 the

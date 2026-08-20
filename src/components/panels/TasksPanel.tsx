@@ -6,8 +6,6 @@ import { InlineNumber } from "@/components/ui/inline-number";
 import { syncTasksToGoogleCalendar, listCalendars, getSilentToken, GoogleAuthError, updateTaskEvent } from "@/lib/google-calendar";
 
 const SOURCE_LABEL: Record<string, string> = {
-  anytype: "Anytype",
-  notion: "Notion",
   local: "Local",
 };
 

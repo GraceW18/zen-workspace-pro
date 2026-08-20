@@ -5,7 +5,7 @@
 //
 //   1. toMarkdown(note)   — canonical serialization. Every other
 //                           format is derived from this so the file
-//                           output and the "push to Anytype" push
+//                           output.
 //                           never disagree about what a note *is*.
 //
 //   2. toHtml(note)       — a tiny standalone HTML document for the
@@ -20,7 +20,7 @@
 //                           `# heading **bold**`. Not perfect — for
 //                           full md→text fidelity you'd run a
 //                           renderer — but good enough for a
-//                           "drop into Slack / paste into Notion"
+//                           "drop into Slack / paste anywhere"
 //                           use case.
 //
 //   4. toCsv(notes[])     — flat spreadsheet of multiple notes.
@@ -34,12 +34,8 @@
 // revokes the object URL after the click. Everything else above
 // is pure and works under SSR / without a window.
 //
-// The `Push to Anytype` flow does NOT use any of these helpers —
-// the extension bridge sends the raw markdown body directly to
-// Anytype's local API, which has its own markdown renderer. But
-// the title format is shared (the "Untitled note" fallback) so a
-// downloaded .md file and a pushed Anytype page look the same
-// when viewed side by side.
+// The title format (the "Untitled note" fallback) is consistent
+// across all export formats.
 // =============================================================================
 
 import type { Note } from "./focus-store";

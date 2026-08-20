@@ -10,7 +10,7 @@ import { cn } from "@/lib/utils";
  *
  * Why this shape:
  *  - "click to edit" matches the muscle memory of inline edits
- *    (Notion titles, Linear cycles, Things quick-entry) and
+ *    (Linear cycles, Things quick-entry) and
  *    doesn't add a second always-visible control next to every
  *    task row.
  *  - a real <input type="number"> is more accessible and

@@ -24,7 +24,7 @@ export const Route = createFileRoute("/")({
       {
         name: "description",
         content:
-          "A Chrome extension and web workspace with a tunable pomodoro timer, site blocker, tagged to-dos, Google Calendar, notes exported to Anytype or Notion, and a focus heatmap.",
+          "A Chrome extension and web workspace with a tunable pomodoro timer, site blocker, tagged to-dos, Google Calendar sync, notes, and a focus heatmap.",
       },
       { property: "og:title", content: "Zhuoton — the focus layer for your browser" },
       {
@@ -45,9 +45,9 @@ const FEATURES = [
   { icon: ListTodo, title: "Tasks with tags", body: "Tag, estimate in pomodoros, filter, and pin one task to the timer ring." },
   { icon: CalendarDays, title: "Calendar, quieted", body: "Google Calendar rendered as a single calm column. Next event surfaces inside the timer." },
   { icon: TrendingUp, title: "Activity heatmap", body: "Nineteen weeks of focus minutes, streaks, and a weekly rhythm bar." },
-  { icon: SquarePen, title: "Notes that leave", body: "Write in the panel, push to your Anytype space or a Notion database — one-way, your choice." },
+  { icon: SquarePen, title: "Notes that travel", body: "Write in the panel, download as Markdown, HTML, or plain text — your notes, your format." },
   { icon: ImageIcon, title: "Your own ambience", body: "Upload any photo or GIF, dial the scrim, and make the surface yours." },
-  { icon: Plug, title: "Integrations that respect the work", body: "Google Calendar for time, one-way note export to Anytype or Notion. Tasks stay where you can see them." },
+  { icon: Plug, title: "Integrations that respect the work", body: "Google Calendar for time. Tasks stay where you can see them." },
 ];
 
 const PRICING = [
@@ -64,7 +64,7 @@ const PRICING = [
     featured: true,
     items: [
       "Google Calendar sync",
-      "Anytype / Notion note export",
+      "Note export (Markdown, HTML, TXT, CSV)",
       "Unlimited history + heatmap",
       "Custom backgrounds & presets",
       "Cross-device state",
@@ -133,7 +133,7 @@ function Landing() {
           </h1>
           <p className="mx-auto mt-5 max-w-xl text-base text-muted-foreground">
             A tunable pomodoro, a shield that actually holds, tagged tasks, your calendar without
-            the noise, and notes that export to Anytype or Notion. In-page when you need it. Full
+            the noise, and notes you can download in any format. In-page when you need it. Full
             screen when you don't.
           </p>
           <div className="mt-9 flex flex-wrap items-center justify-center gap-3">

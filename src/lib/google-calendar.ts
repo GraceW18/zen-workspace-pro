@@ -105,7 +105,7 @@ async function callBridge<T extends { ok: boolean; error?: string }>(
     const requestId = Math.random().toString(36).slice(2, 12);
     const onMessage = (ev: MessageEvent) => {
       // NOTE: do NOT gate on `ev.source !== window` here. Same
-      // ISOLATED-world gotcha as anytype-bridge.ts: the response is
+      // ISOLATED-world gotcha: the response is
       // posted from the content script's ISOLATED world, so
       // `ev.source` (the isolated window) is never `===` the page's
       // MAIN-world `window`. The `d.source === "zhuoton-extension"`

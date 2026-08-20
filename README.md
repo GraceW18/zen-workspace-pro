@@ -5,7 +5,7 @@ do but rarely does well: a calm, tunable timer; a site shield that
 actually blocks during a round; tagged, estimated to-dos; a quiet
 Google Calendar day view; a notes panel with a real export path
 (**Markdown / HTML / TXT / CSV** local download, plus a one-way push
-to **Anytype** via the desktop app's local API); a focus heatmap; and
+); a focus heatmap; and
 a customisable ambience background. No accounts are required to use
 the app — guest mode keeps everything local — and a Cloudflare-backed
 account adds cross-device sync for activity history and settings.
@@ -31,8 +31,6 @@ account adds cross-device sync for activity history and settings.
 - [Chrome extension](#chrome-extension)
 - [Integrations](#integrations)
   - [Google Calendar](#google-calendar)
-  - [Anytype (notes export)](#anytype-notes-export)
-  - [Notion (planned)](#notion-planned)
 - [Notes: local export](#notes-local-export)
 - [Auth model](#auth-model)
 - [Data model](#data-model)
@@ -49,10 +47,10 @@ account adds cross-device sync for activity history and settings.
 | **Tasks**     | Tagged, estimated to-dos with a daily carryover. |
 | **Calendar**  | Read-only Google Calendar day view, quieted down so it doesn't compete with the timer. |
 | **Shield**    | Per-site block list with a 20s breathing interstitial ("soft") or full lockdown ("strict") that can't be bypassed mid-round. |
-| **Notes**     | Markdown-first scratchpad with two export paths: a local file download (MD / HTML / TXT / CSV) and a one-way push to Anytype. |
+| **Notes**     | Markdown-first scratchpad with local file download (MD / HTML / TXT / CSV). |
 | **Activity**  | Heatmap + weekly rhythm + streaks (account-only; resets each session in guest mode). |
 | **Ambience**  | Background image / GIF picker with a per-user opacity. |
-| **Connect**   | Google Calendar (OAuth), Anytype (4-digit-code local API handshake), Notion (internal-integration secret). |
+| **Connect**   | Google Calendar (OAuth). |
 | **Settings**  | Account (sign in / sign out / continue as guest), Pomodoro rhythm, and a "what persists where" cheat sheet. |
 
 ---
@@ -113,7 +111,7 @@ always reading and writing the same state.
 zen-workspace-pro/
 ├── extension/                   # Chrome extension MV3 bundle
 │   ├── manifest.json            # Permissions, OAuth, content_scripts
-│   ├── background.js            # Service worker: timer, shield, identity cache, Anytype bridge
+│   ├── background.js            # Service worker: timer, shield, identity cache
 │   ├── webapp-bridge.js         # Content script: page <-> background relay
 │   ├── popup.html / popup.js    # 380x560 shell that iframes /extension
 │   ├── blocked.html             # Site-shield interstitial
@@ -139,8 +137,6 @@ zen-workspace-pro/
 │   │   ├── app-store.ts         # chrome.storage.local / localStorage persistence
 │   │   ├── timer-store.ts       # Timer-only slice (independent key)
 │   │   ├── shared-types.ts      # Mirror of extension/lib/shared-types.js
-│   │   ├── anytype-bridge.ts    # Page-side wrapper for the Anytype local API
-│   ├── notion-bridge.ts     # Page-side wrapper for the Notion REST API
 │   │   ├── notes-export.ts      # toMarkdown / toHtml / toTxt / toCsv + download
 │   │   ├── google-calendar.ts   # OAuth + read-only calendar fetch
 │   │   └── utils.ts             # cn() etc.
@@ -276,139 +272,15 @@ and the access token is mirrored back to the page as `<TYPE>_RESPONSE`.
 The page never sees a refresh token — Chrome caches the access token
 and refreshes it transparently.
 
-### Anytype (notes export)
-
-One-way push of notes only. Anytype has no cloud API; the desktop
-app exposes a local HTTP API on `http://localhost:31009`. The webapp
-can't reach that origin directly (different host), so the message
-flow is:
-
-```
-NotesPanel "Push to anytype" click
-  └─ anytype-bridge.ts: window.postMessage(ANYTYPE_CREATE_API_KEY, ...)
-       └─ extension/webapp-bridge.js (content script, ISOLATED world)
-            └─ extension/background.js (service worker)
-                 └─ fetch http://localhost:31009/v1/spaces/:id/objects
-                      └─ Anytype desktop app
-```
-
-Auth uses Anytype's 4-digit-code challenge:
-
-1. The user clicks **Connect Anytype** in the Connect panel. The
-   panel calls `requestChallenge("Zhuoton")` → background POSTs
-   `/v1/auth/challenges` → returns a `challenge_id`.
-2. Anytype shows a 4-digit code in the desktop app. The user types
-   it into the inline form in the panel. The panel calls
-   `createApiKey(challengeId, code)` → background POSTs
-   `/v1/auth/api_keys` → returns a persistent `api_key`, which the
-   background caches in `chrome.storage.local["anytypeApiKey"]`.
-3. The panel calls `listSpaces()` and populates a space picker.
-4. The user opens a note and clicks **Push to anytype** — the panel
-   calls `createObject(spaceId, { name, body })` → background POSTs
-   `/v1/spaces/:id/objects` with `{ name, body, type_key: "page" }`.
-
-Disconnect drops the cached key locally (Anytype has no token-revoke
-endpoint; the key stops being usable when the user logs out of
-Anytype or deletes the key from Anytype's API settings).
-
-Setup (one time per machine):
-1. Open the Anytype desktop app.
-2. Settings → My Identity → Local API → Enable.
-3. Click "Generate API key" if one isn't already shown (not used by
-   this app — the 4-digit code flow generates a new key).
-4. In the Zhuoton Connect panel, click **Connect Anytype**, type
-   the 4 digits Anytype shows, pick a destination space.
-
-Error states the user might see:
-- *Can't reach Anytype* — the Anytype desktop app isn't running.
-- *Extension bridge isn't loaded* — the app was opened in a tab the
-  extension's content script doesn't match. Open the app from the
-  extension popup, or from a host listed in `manifest.json`'s
-  `content_scripts.matches`.
-- *Anytype rejected the connection* — the cached key was invalidated
-  (the user logged out of Anytype). Disconnect and reconnect.
-
-### Notion (notes export)
-
-One-way push of notes only. Notion has two integration shapes and
-we picked the simpler one:
-
-- **Public OAuth** — for distributing to other people's
-  workspaces. Needs a redirect URI, a client secret, a published
-  integration. Overkill for a personal focus tool.
-- **Internal integration** — purpose-built for a single user /
-  single workspace. The user creates one at
-  [notion.so/profile/integrations](https://www.notion.so/profile/integrations),
-  copies the "Internal Integration Secret" (starts with
-  `secret_…` or `ntn_…`), and shares target pages/databases with
-  that integration. The secret is the auth — no OAuth dance, no
-  callback URL, no client secret.
-
-This module implements the internal-integration flow. The user
-pastes the secret in the Connect panel, we validate it via
-`GET /v1/users/me`, then list the pages the integration can see
-via `POST /v1/search` (filtered to `object: "page"`, sorted by
-`last_edited_time` descending). Push to Notion from the Notes
-panel hits `POST /v1/pages` with the picked parent + a markdown
-body converted to Notion blocks via `notion-bridge.ts`'s
-`markdownToBlocks` helper.
-
-Setup (one time):
-1. Open [notion.so/profile/integrations](https://www.notion.so/profile/integrations).
-2. Click **+ New integration** → name it "Zhuoton" → set the
-   capabilities to "Read content" + "Update content" + "Insert
-   content" (we use all three). No OAuth redirect URL needed.
-3. Copy the **Internal Integration Secret**.
-4. In Notion, open each page you want to push notes into, click
-   ••• → **Connections** → add the new integration. (Notion
-   only lets an integration see pages that have explicitly
-   been shared with it — there's no workspace-wide read.)
-5. In the Zhuoton Connect panel: switch provider to Notion →
-   **Connect Notion** → paste the secret → **Validate & list
-   pages** → pick a destination page from the dropdown →
-   **Connect**.
-
-Where the token lives:
-- `appState.integrations.vault.notionToken` in
-  `chrome.storage.local` / `localStorage`. Plaintext on disk.
-  This is the standard Notion-SDK pattern; the alternative
-  (re-paste on every reload) is annoying enough to be a real
-  adoption blocker. To rotate: revoke the integration in
-  Notion's dashboard and paste a new secret — the Disconnect
-  button clears the stored copy on its way out.
-- The Disconnect flow drops both the page id and the secret.
-  Users who want a "soft disconnect" (keep the secret, just
-  stop pushing) can flip the provider toggle to Anytype.
-
-Error states the user might see:
-- *Notion rejected the secret* — the secret is wrong, expired,
-  or the integration has been deleted. Check the integrations
-  page.
-- *Stored Notion secret was rejected* — the secret was rotated
-  on the Notion side. Click Disconnect, paste the new one.
-- *Notion is rate-limiting* — 3 requests/second per
-  integration. Wait a moment and try again.
-- *No pages shared with this integration* — the integration
-  exists but no pages are shared with it. Share at least one
-  page in Notion (••• → Connections), then refresh.
-
-The body is converted to Notion blocks via a small, lossy
-md→blocks converter (headings, paragraphs, lists, blockquotes,
-fenced code, bold/italic/code/links, horizontal rules). Tables,
-images, and task lists aren't supported in v1 — paste those by
-hand. Each block is capped at 1900 chars to stay safely under
-Notion's 2000-char rich_text item limit.
-
----
 
 ## Notes: local export
 
-Independent of the Anytype push. Open a note → click **Download** in
+Open a note → click **Download** in
 the note footer → pick a format:
 
 | Format | File | What you get |
 |--------|------|--------------|
-| Markdown | `.md` | The note as `# title` + raw body. Round-trips into Anytype, Notion, Obsidian, Bear, etc. |
+| Markdown | `.md` | The note as `# title` + raw body. Works in Obsidian, Bear, and any Markdown editor. |
 | HTML | `.html` | A standalone HTML page (inline styles, no external assets). |
 | TXT | `.txt` | Title + a divider + the body with common markdown noise stripped. |
 | CSV | `.csv` | All notes, one row per note. Columns: `title, body, updatedAt, syncedTo`. RFC 4180 quoted; opens cleanly in Sheets and Excel. |
