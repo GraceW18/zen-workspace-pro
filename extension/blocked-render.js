@@ -187,6 +187,10 @@ style.textContent = `
     color: ${COLORS.mutedLow};
     cursor: pointer;
     text-decoration: none;
+    border: 0;
+    background: transparent;
+    padding: 0;
+    font-family: inherit;
     transition: color 0.2s;
     margin-bottom: 32px;
   }
@@ -295,7 +299,7 @@ if (strict) {
       <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 6L6 18M6 6l12 12"/></svg>
       <span id="dismiss-label">Open anyway (${TOTAL}s)</span>
     </button>
-    <a class="back-link" onclick="history.back()" href="#">← Go back instead</a>
+    <button class="back-link" id="back-btn" type="button">← Go back instead</button>
     <div class="brand-badge"><span class="brand-name">Zhuoton</span> — stay in the round</div>
   `;
 
@@ -352,12 +356,30 @@ if (strict) {
     const btn = document.getElementById("dismiss-btn");
     if (btn) {
       btn.addEventListener("click", () => {
+        if (btn.disabled) return;
+        btn.disabled = true;
         dismissed = true;
         clearInterval(interval);
-        // Navigate to the blocked site
-        location.href = "https://" + host;
+        // The background adds a short, tab-scoped `allow` rule before it
+        // navigates. Without that exception this navigation would immediately
+        // hit the shield rule again and loop back to this page.
+        chrome.runtime.sendMessage({ type: "OPEN_SOFT_BYPASS", host }, (result) => {
+          if (chrome.runtime.lastError || !result?.ok) {
+            dismissed = false;
+            btn.disabled = false;
+            console.error("[zhuoton/shield] soft bypass failed", {
+              error: chrome.runtime.lastError?.message || result?.error,
+            });
+          }
+        });
       });
     }
+    const backBtn = document.getElementById("back-btn");
+    backBtn?.addEventListener("click", () => {
+      chrome.runtime.sendMessage({ type: "GO_BACK_FROM_BLOCKED" }, (result) => {
+        if (chrome.runtime.lastError || !result?.ok) history.back();
+      });
+    });
   }, 0);
 }
 

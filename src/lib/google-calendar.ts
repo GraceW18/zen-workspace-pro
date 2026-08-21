@@ -184,7 +184,7 @@ export function notifyExtensionAuthChanged(payload: {
  *  covers the race where the service worker just woke and hasn't read
  *  storage yet. Fire-and-forget — callers must not await this.
  */
-export function notifyExtensionSyncShield(shieldState?: {
+export type ShieldSnapshot = {
   blocked: unknown[];
   blockDuringFocusOnly: boolean;
   timer: {
@@ -194,11 +194,27 @@ export function notifyExtensionSyncShield(shieldState?: {
     pausedRemaining: number | null;
     completedRounds: number;
   };
-}): void {
-  if (typeof window === "undefined") return;
-  try {
+};
+
+export function syncExtensionShield(shieldState: ShieldSnapshot): Promise<boolean> {
+  if (typeof window === "undefined") return Promise.resolve(false);
+  return new Promise((resolve) => {
+    const requestId = `shield-${crypto.randomUUID()}`;
+    const onMessage = (event: MessageEvent) => {
+      const data = event.data;
+      if (data?.source !== "zhuoton-extension" || data.type !== "SYNC_SHIELD_RESPONSE" || data.requestId !== requestId) return;
+      window.clearTimeout(timeout);
+      window.removeEventListener("message", onMessage);
+      resolve(Boolean(data.ok));
+    };
+    const timeout = window.setTimeout(() => {
+      window.removeEventListener("message", onMessage);
+      resolve(false);
+    }, 1_500);
+    window.addEventListener("message", onMessage);
+    try {
     window.postMessage(
-      { source: "zhuoton-webapp", type: "SYNC_SHIELD", shieldState },
+        { source: "zhuoton-webapp", type: "SYNC_SHIELD", requestId, shieldState },
       window.location.origin,
     );
     console.info("[zhuoton/shield] requested rule sync", {
@@ -206,9 +222,16 @@ export function notifyExtensionSyncShield(shieldState?: {
       blockedHosts: shieldState?.blocked.map((site: any) => site?.host) ?? [],
       timer: shieldState?.timer,
     });
-  } catch {
-    // ignore
-  }
+    } catch {
+      window.clearTimeout(timeout);
+      window.removeEventListener("message", onMessage);
+      resolve(false);
+    }
+  });
+}
+
+export function notifyExtensionSyncShield(shieldState?: ShieldSnapshot): void {
+  if (shieldState) void syncExtensionShield(shieldState);
 }
 
 

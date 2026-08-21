@@ -182,6 +182,8 @@ async function broadcastState(state) {
   }
 }
 const SHIELD_RULE_ID_START = 10_000;
+const SOFT_BYPASS_RULE_ID_START = 30_000;
+const SOFT_BYPASS_MS = 60_000;
 // updateDynamicRules is asynchronous. Several legitimate events can request
 // a sync together (page snapshot, storage change, timer change); serialize
 // them so a later call never builds rules from a stale pre-update rule list.
@@ -309,6 +311,31 @@ async function stopTimer() {
   const pausedRemaining = state.endsAt ? Math.max(0, state.endsAt - Date.now()) : null;
   return setState({ running: false, endsAt: null, pausedRemaining });
 }
+
+async function grantSoftBypass(tabId, requestedHost) {
+  const host = normalizeBlockedHost(requestedHost);
+  if (!host) throw new Error("Invalid blocked host for soft bypass.");
+  const ruleId = SOFT_BYPASS_RULE_ID_START + tabId;
+  await chrome.declarativeNetRequest.updateSessionRules({
+    removeRuleIds: [ruleId],
+    addRules: [{
+      id: ruleId,
+      priority: 10,
+      action: { type: "allow" },
+      condition: {
+        tabIds: [tabId],
+        requestDomains: [host],
+        resourceTypes: ["main_frame"],
+      },
+    }],
+  });
+  chrome.alarms.create(`zhuoton-soft-bypass:${tabId}`, {
+    when: Date.now() + SOFT_BYPASS_MS,
+  });
+  await chrome.tabs.update(tabId, { url: `https://${host}` });
+  console.info("[zhuoton/shield] granted temporary soft bypass", { tabId, host });
+}
+
 chrome.alarms.onAlarm.addListener(async (alarm) => {
   // Always await identity before reading state — the service worker may
   // have been terminated and just restarted; activeIdentity would be
@@ -316,6 +343,16 @@ chrome.alarms.onAlarm.addListener(async (alarm) => {
   await identityReady;
   if (alarm.name === "zhuoton-calendar-sync") {
     await syncCalendarInBackground();
+    return;
+  }
+  if (alarm.name.startsWith("zhuoton-soft-bypass:")) {
+    const tabId = Number(alarm.name.slice("zhuoton-soft-bypass:".length));
+    if (Number.isInteger(tabId)) {
+      await chrome.declarativeNetRequest.updateSessionRules({
+        removeRuleIds: [SOFT_BYPASS_RULE_ID_START + tabId],
+      });
+      console.info("[zhuoton/shield] soft bypass expired", { tabId });
+    }
     return;
   }
   if (alarm.name !== "zhuoton-interval") {
@@ -570,6 +607,31 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         strict: Boolean(site?.strict),
         matchedRuleId,
       });
+    }
+    else if (msg.type === "OPEN_SOFT_BYPASS") {
+      if (sender.tab?.id === undefined) {
+        sendResponse({ ok: false, error: "No browser tab available for bypass." });
+      } else {
+        try {
+          await grantSoftBypass(sender.tab.id, msg.host);
+          sendResponse({ ok: true });
+        } catch (error) {
+          console.error("[zhuoton/shield] could not open soft bypass", error);
+          sendResponse({ ok: false, error: error instanceof Error ? error.message : String(error) });
+        }
+      }
+    }
+    else if (msg.type === "GO_BACK_FROM_BLOCKED") {
+      if (sender.tab?.id === undefined) {
+        sendResponse({ ok: false });
+      } else {
+        try {
+          await chrome.tabs.goBack(sender.tab.id);
+          sendResponse({ ok: true });
+        } catch {
+          sendResponse({ ok: false });
+        }
+      }
     }
     else sendResponse(null);
   })();

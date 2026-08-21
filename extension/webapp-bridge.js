@@ -78,15 +78,14 @@
     console.info("[zhuoton/shield] bridge relaying page message", { type });
     chrome.runtime.sendMessage({ type, ...payload }, (response) => {
       // Always read lastError to prevent Chrome's "unchecked runtime.lastError"
-      // warning. For fire-and-forget types (SYNC_SHIELD) we don't need to
-      // post a response back to the page.
+      // warning. Timer start waits for SYNC_SHIELD's response before showing
+      // an active focus session, so that the shield is already armed.
       const errMsg = chrome.runtime.lastError?.message;
       if (type === "SYNC_SHIELD") {
         console.info("[zhuoton/shield] bridge completed rule-sync request", {
           ok: !errMsg,
           error: errMsg,
         });
-        return;
       }
       window.postMessage(
         {

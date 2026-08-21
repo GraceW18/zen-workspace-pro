@@ -29,7 +29,11 @@ import {
   type AppStateIdentity,
   _readAppStateWithMigration,
 } from "./app-store";
-import { notifyExtensionAuthChanged, notifyExtensionSyncShield } from "./google-calendar";
+import {
+  notifyExtensionAuthChanged,
+  notifyExtensionSyncShield,
+  syncExtensionShield,
+} from "./google-calendar";
 import type { BlockedSite } from "./shared-types";
 
 // Server functions — .functions.ts files are callable from the client
@@ -1011,6 +1015,16 @@ export function FocusProvider({ children }: { children: ReactNode }) {
     longMinutes: appState.settings.longMinutes,
   });
 
+  const syncShieldForTimer = useCallback(
+    (nextTimer: TimerState) =>
+      syncExtensionShield({
+        blocked: appState.blocked,
+        blockDuringFocusOnly: appState.settings.blockDuringFocusOnly,
+        timer: nextTimer,
+      }),
+    [appState.blocked, appState.settings.blockDuringFocusOnly],
+  );
+
   // ── Context value ─────────────────────────────────────────────────────────
   const value: Ctx = useMemo(
     () => ({
@@ -1036,6 +1050,9 @@ export function FocusProvider({ children }: { children: ReactNode }) {
           endsAt,
           pausedRemaining: null,
         });
+        // Wait for the background to install the matching DNR state. This
+        // avoids a brief unblocked window immediately after starting focus.
+        await syncShieldForTimer(next);
         setTimerStateLocal(next);
         if (timerState.mode === "focus") {
           sessionStartRef.current = Date.now();
@@ -1259,6 +1276,7 @@ export function FocusProvider({ children }: { children: ReactNode }) {
       appState.settings,
       advance,
       logMinutes,
+      syncShieldForTimer,
       authMode,
       currentUser,
       signIn,
