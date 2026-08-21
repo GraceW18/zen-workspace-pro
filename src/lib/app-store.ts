@@ -430,7 +430,7 @@ export function hydrateAppState(stored: AppState | null): AppState {
     settings: {
       ...stored.settings,
       blockDuringFocusOnly:
-        stored.blockDuringFocusOnly ?? stored.settings?.blockDuringFocusOnly ?? true,
+        stored.blockDuringFocusOnly ?? stored.settings?.blockDuringFocusOnly ?? false,
     },
     // Schema-version backfill for fields added after the user's last
     // write. Any todo missing `focusMinutesAtCreation` or

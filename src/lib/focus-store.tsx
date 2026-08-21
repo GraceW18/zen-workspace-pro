@@ -29,7 +29,7 @@ import {
   type AppStateIdentity,
   _readAppStateWithMigration,
 } from "./app-store";
-import { notifyExtensionAuthChanged } from "./google-calendar";
+import { notifyExtensionAuthChanged, notifyExtensionSyncShield } from "./google-calendar";
 import type { BlockedSite } from "./shared-types";
 
 // Server functions — .functions.ts files are callable from the client
@@ -293,7 +293,7 @@ const initialAppState: AppState = {
     longMinutes: 20,
     roundsBeforeLong: 4,
     autoStartNext: true,
-    blockDuringFocusOnly: true,
+    blockDuringFocusOnly: false,
     soundOn: true,
     ambientOpacity: 55,
   },
@@ -814,6 +814,25 @@ export function FocusProvider({ children }: { children: ReactNode }) {
     // anonymous: no slot, no writes — handled by writeAppState's no-op.
   }, [appState, appHydrated, authMode, currentUser, schedulePushHistory]);
 
+  // The page runs in Chrome's MAIN world while the extension background owns
+  // chrome.storage in its own world. Send the minimal shield/timer snapshot
+  // through the content-script bridge whenever either side changes, so the
+  // rules always reflect the list the person can see in this UI.
+  useEffect(() => {
+    if (!appHydrated || authMode === "checking" || authMode === "anonymous") return;
+    notifyExtensionSyncShield({
+      blocked: appState.blocked,
+      blockDuringFocusOnly: appState.settings.blockDuringFocusOnly,
+      timer: {
+        mode: timerState.mode,
+        running: timerState.running,
+        endsAt: timerState.endsAt,
+        pausedRemaining: timerState.pausedRemaining,
+        completedRounds: timerState.completedRounds,
+      },
+    });
+  }, [appState.blocked, appState.settings.blockDuringFocusOnly, appHydrated, authMode, timerState]);
+
   // ── Cross-surface subscription (extension ↔ webapp) ──────────────────────
   //
   // Subscribe to the CURRENT identity's slot, and re-subscribe whenever
@@ -1089,11 +1108,12 @@ export function FocusProvider({ children }: { children: ReactNode }) {
 
       update: (fn) => setAppState(fn),
 
-      setSettings: (p) =>
+      setSettings: (p) => {
         setAppState((s) => ({
           ...s,
           settings: { ...s.settings, ...p },
-        })),
+        }));
+      },
 
       addTodo: (title, tags, estimate) =>
         setAppState((s) => ({
@@ -1179,26 +1199,30 @@ export function FocusProvider({ children }: { children: ReactNode }) {
           };
         }),
 
-      addBlocked: (host) =>
+      addBlocked: (host) => {
         setAppState((s) => ({
           ...s,
           blocked: [{ id: uid(), host, enabled: true, strict: false }, ...s.blocked],
-        })),
+        }));
+      },
 
-      toggleBlocked: (id) =>
+      toggleBlocked: (id) => {
         setAppState((s) => ({
           ...s,
           blocked: s.blocked.map((b) => (b.id === id ? { ...b, enabled: !b.enabled } : b)),
-        })),
+        }));
+      },
 
-      setStrict: (id, strict) =>
+      setStrict: (id, strict) => {
         setAppState((s) => ({
           ...s,
           blocked: s.blocked.map((b) => (b.id === id ? { ...b, strict } : b)),
-        })),
+        }));
+      },
 
-      removeBlocked: (id) =>
-        setAppState((s) => ({ ...s, blocked: s.blocked.filter((b) => b.id !== id) })),
+      removeBlocked: (id) => {
+        setAppState((s) => ({ ...s, blocked: s.blocked.filter((b) => b.id !== id) }));
+      },
 
       saveNote: (note) =>
         setAppState((s) => ({

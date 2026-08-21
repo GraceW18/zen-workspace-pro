@@ -60,6 +60,7 @@
     "DISCONNECT_GOOGLE",
     "CLEAR_IDENTITY_CACHE",
     "AUTH_CHANGED",
+    "SYNC_SHIELD",
   ]);
   // page -> background.
   // NOTE: do NOT gate on `ev.source !== window` here. In Manifest V3 the
@@ -74,11 +75,19 @@
     if (!ev.data || ev.data.source !== "zhuoton-webapp") return;
     if (!RELAYED_TO_BG.has(ev.data.type)) return;
     const { source: _src, type, requestId, ...payload } = ev.data;
+    console.info("[zhuoton/shield] bridge relaying page message", { type });
     chrome.runtime.sendMessage({ type, ...payload }, (response) => {
-      // chrome.runtime.sendMessage reports runtime errors via
-      // chrome.runtime.lastError instead of an { ok: false } payload, so
-      // we have to check both shapes.
+      // Always read lastError to prevent Chrome's "unchecked runtime.lastError"
+      // warning. For fire-and-forget types (SYNC_SHIELD) we don't need to
+      // post a response back to the page.
       const errMsg = chrome.runtime.lastError?.message;
+      if (type === "SYNC_SHIELD") {
+        console.info("[zhuoton/shield] bridge completed rule-sync request", {
+          ok: !errMsg,
+          error: errMsg,
+        });
+        return;
+      }
       window.postMessage(
         {
           source: "zhuoton-extension",

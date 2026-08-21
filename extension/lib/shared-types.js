@@ -134,11 +134,7 @@
    * .ts mirror so its hydrate step fills in any missing field.
    */
   const SHIELD_DEFAULTS = Object.freeze({
-    /** @type {boolean} */
-    blockDuringFocusOnly: true,
-    /** @type {BlockedSite[]} */
     blocked: [],
-    /** @type {Object<string, number>} */
     history: {},
   });
 
@@ -157,15 +153,6 @@
     endsAt: null,
     /** @type {number|null} */
     pausedRemaining: null,
-    /** @type {number} */
-    focusMinutes: 25,
-    /** @type {number} */
-    shortMinutes: 5,
-    /** @type {number} */
-    longMinutes: 20,
-    /** @type {number} */
-    roundsBeforeLong: 4,
-    /** @type {number} */
     completedRounds: 0,
   });
 
@@ -184,10 +171,6 @@
     "running",
     "endsAt",
     "pausedRemaining",
-    "focusMinutes",
-    "shortMinutes",
-    "longMinutes",
-    "roundsBeforeLong",
     "completedRounds",
   ]);
 
@@ -199,7 +182,6 @@
    * @type {readonly (keyof SharedAppState)[]}
    */
   const SHARED_FIELDS = Object.freeze([
-    "blockDuringFocusOnly",
     "blocked",
     "history",
   ]);
@@ -214,7 +196,6 @@
    * @type {readonly (keyof SharedAppState)[]}
    */
   const EXTENSION_WRITES = Object.freeze([
-    "blockDuringFocusOnly",
     "blocked",
     "history",
   ]);
@@ -225,6 +206,14 @@
     TIMER_FIELDS,
     SHARED_FIELDS,
     EXTENSION_WRITES,
+    APP_STATE_KEY_FOR: function (identity) {
+      if (!identity || typeof identity !== "object") return "appState:anon";
+      if (identity.mode === "signed-in" && typeof identity.userId === "string" && identity.userId.length > 0) {
+        return "appState:user:" + identity.userId;
+      }
+      if (identity.mode === "guest") return "appState:guest";
+      return "appState:anon";
+    },
   });
 
   // Publish to the global. The extension's background.js, content

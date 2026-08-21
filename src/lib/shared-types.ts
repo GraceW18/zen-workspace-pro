@@ -111,8 +111,14 @@
  * act: add it here, add it to SHARED_FIELDS, and the type system
  * surfaces every consumer that needs to be updated.
  *
+ * `blockDuringFocusOnly` is intentionally NOT here — it lives inside
+ * `appState.settings` (per-user). The webapp's setSettings() writes
+ * to that nested path, and background.js's syncShield() reads it from
+ * there. A previous version of this contract had a top-level
+ * `blockDuringFocusOnly` that the webapp never wrote, which is the
+ * bug that this comment exists to keep anyone from re-introducing.
+ *
  * @typedef {Object} SharedAppState
- * @property {boolean}                blockDuringFocusOnly
  * @property {BlockedSite[]}          blocked
  * @property {Object<string, number>} history  yyyy-mm-dd -> focus minutes
  */
@@ -135,10 +141,11 @@
    * the merge of DEFAULTS over the empty current state lands these
    * values). The webapp's focus-store.tsx reads the same shape via the
    * .ts mirror so its hydrate step fills in any missing field.
+   *
+   * `blockDuringFocusOnly` is intentionally NOT in here — it lives
+   * inside `settings` and is owned end-to-end by the webapp.
    */
   const SHIELD_DEFAULTS = Object.freeze({
-    /** @type {boolean} */
-    blockDuringFocusOnly: true,
     /** @type {BlockedSite[]} */
     blocked: [],
     /** @type {Object<string, number>} */
@@ -196,7 +203,6 @@
    * @type {readonly (keyof SharedAppState)[]}
    */
   const SHARED_FIELDS = Object.freeze([
-    "blockDuringFocusOnly",
     "blocked",
     "history",
   ]);
@@ -211,7 +217,6 @@
    * @type {readonly (keyof SharedAppState)[]}
    */
   const EXTENSION_WRITES = Object.freeze([
-    "blockDuringFocusOnly",
     "blocked",
     "history",
   ]);

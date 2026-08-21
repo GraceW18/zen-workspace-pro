@@ -42,11 +42,15 @@ const DEFAULTS = {
 const ACTIVE_AUTH_KEY = "activeAuth";
 const GUEST_IDENTITY = Object.freeze({ mode: "guest", userId: null });
 let activeIdentity = GUEST_IDENTITY;
-chrome.storage.local.get(ACTIVE_AUTH_KEY, (got) => {
+// A promise that resolves once the persisted identity has been loaded from
+// storage. Any path that needs the correct identity BEFORE the webapp tab
+// has sent AUTH_CHANGED (onStartup, onAlarm after SW restart) must await
+// this before calling getState() / syncShield().
+const identityReady = chrome.storage.local.get(ACTIVE_AUTH_KEY).then((got) => {
   if (got && got[ACTIVE_AUTH_KEY]) {
     activeIdentity = got[ACTIVE_AUTH_KEY];
   }
-});
+}).catch(() => { /* storage unavailable — stay as guest */ });
 function setActiveIdentity(next) {
   activeIdentity = next;
   try {
@@ -122,14 +126,10 @@ async function setState(patch) {
     else appState[k] = v;
   }
   const appKey = currentAppStateKey();
-  if (activeIdentity.mode === "anonymous") {
-    // Anonymous: do not write to storage. Without this guard, a stale
-    // background after a sign-out could persist the previous user's
-    // edits back into a shared blob.
-  } else {
+  if (activeIdentity.mode !== "anonymous") {
     await chrome.storage.local.set({ timerState, [appKey]: appState });
   }
-  await syncShield(next);
+  await syncShield(next, "state-write");
   await broadcastState(next);
   return next;
 }
@@ -181,27 +181,117 @@ async function broadcastState(state) {
     // tabs API not available (e.g. service worker startup race) — ignore
   }
 }
-async function syncShield(state) {
-  const shouldBlock = state.blockDuringFocusOnly
+const SHIELD_RULE_ID_START = 10_000;
+// updateDynamicRules is asynchronous. Several legitimate events can request
+// a sync together (page snapshot, storage change, timer change); serialize
+// them so a later call never builds rules from a stale pre-update rule list.
+let shieldSyncQueue = Promise.resolve();
+
+function normalizeBlockedHost(value) {
+  if (typeof value !== "string") return null;
+  const raw = value.trim();
+  if (!raw) return null;
+  try {
+    // URL.hostname gives us the lower-cased, port-free ASCII hostname that
+    // declarativeNetRequest expects in requestDomains.
+    return new URL(raw.includes("://") ? raw : `https://${raw}`).hostname || null;
+  } catch {
+    return null;
+  }
+}
+
+function syncShield(state, reason = "unspecified") {
+  const work = shieldSyncQueue
+    .catch(() => {})
+    .then(() => syncShieldNow(state, reason));
+  shieldSyncQueue = work;
+  return work;
+}
+
+async function syncShieldNow(state, reason) {
+  const blockDuringFocusOnly =
+    state.settings?.blockDuringFocusOnly ?? state.blockDuringFocusOnly ?? false;
+  const shouldBlock = blockDuringFocusOnly
     ? state.running && state.mode === "focus"
     : true;
+
   const existing = await chrome.declarativeNetRequest.getDynamicRules();
-  const removeRuleIds = existing.map((r) => r.id);
+  // Dynamic rules belong to the whole extension. Keep shield rules in their
+  // own range so sync never deletes another future DNR feature's rules.
+  const shieldPageUrl = chrome.runtime.getURL("blocked.html");
+  const removeRuleIds = existing
+    .filter((rule) => {
+      if (rule.id >= SHIELD_RULE_ID_START) return true;
+      // One-time migration: older releases used IDs 1..n. Only remove an
+      // old rule when it demonstrably redirects to this extension's shield
+      // page, leaving unrelated dynamic rules alone.
+      const redirect = rule.action?.redirect;
+      return (
+        redirect?.extensionPath?.startsWith("/blocked.html") ||
+        redirect?.url?.startsWith(shieldPageUrl)
+      );
+    })
+    .map((rule) => rule.id);
+
+  const candidates = (state.blocked || [])
+    .filter((site) => site && site.enabled !== false)
+    .map((site) => ({ ...site, host: normalizeBlockedHost(site.host) }))
+    .filter((site) => site.host);
+
   const addRules = shouldBlock
-    ? (state.blocked || [])
-        .filter((b) => b.enabled)
-        .map((b, i) => ({
-          id: i + 1,
-          priority: 1,
-          action: {
-            type: "redirect",
-            redirect: { extensionPath: "/blocked.html?host=" + encodeURIComponent(b.host) },
-          },
-          condition: { urlFilter: "||" + b.host, resourceTypes: ["main_frame"] },
-        }))
+    ? candidates.map((site, index) => {
+          return {
+            id: SHIELD_RULE_ID_START + index,
+            priority: 1,
+            action: {
+              type: "redirect",
+              // Chrome's canonical redirect-to-extension-page form. The
+              // blocked page fetches the matched rule's site/mode separately.
+              redirect: { extensionPath: "/blocked.html" },
+            },
+            condition: {
+              // Matches exact domain AND all subdomains automatically
+              requestDomains: [site.host],
+              resourceTypes: ["main_frame"],
+            },
+          };
+        })
     : [];
-  await chrome.declarativeNetRequest.updateDynamicRules({ removeRuleIds, addRules });
+
+  try {
+    await chrome.declarativeNetRequest.updateDynamicRules({
+      removeRuleIds,
+      addRules,
+    });
+    console.info("[zhuoton/shield] rules synced", {
+      reason,
+      blockDuringFocusOnly,
+      timer: { running: Boolean(state.running), mode: state.mode },
+      requestedSites: Array.isArray(state.blocked) ? state.blocked.length : 0,
+      installedRules: addRules.map((rule) => rule.condition.requestDomains[0]),
+    });
+  } catch (err) {
+    console.error("[zhuoton/shield] rule sync failed", {
+      reason,
+      blockDuringFocusOnly,
+      shouldBlock,
+      candidates,
+      error: err instanceof Error ? err.message : String(err),
+    });
+  }
 }
+
+// Available for unpacked extensions when declarativeNetRequestFeedback is
+// enabled. This proves that Chrome matched the navigation to a shield rule,
+// separating a matching failure from a blocked-page rendering issue.
+chrome.declarativeNetRequest.onRuleMatchedDebug?.addListener((match) => {
+  if (match.rule.ruleId < SHIELD_RULE_ID_START) return;
+  console.info("[zhuoton/shield] navigation matched shield rule", {
+    ruleId: match.rule.ruleId,
+    tabId: match.request.tabId,
+    url: match.request.url,
+  });
+});
 async function startTimer(mode) {
   const state = await getState();
   const m = mode || state.mode;
@@ -220,7 +310,21 @@ async function stopTimer() {
   return setState({ running: false, endsAt: null, pausedRemaining });
 }
 chrome.alarms.onAlarm.addListener(async (alarm) => {
-  if (alarm.name !== "zhuoton-interval") return;
+  // Always await identity before reading state — the service worker may
+  // have been terminated and just restarted; activeIdentity would be
+  // GUEST_IDENTITY until storage resolves.
+  await identityReady;
+  if (alarm.name === "zhuoton-calendar-sync") {
+    await syncCalendarInBackground();
+    return;
+  }
+  if (alarm.name !== "zhuoton-interval") {
+    // Unknown alarm — still re-sync the shield in case rules were lost
+    // when the service worker terminated.
+    const state = await getState();
+    await syncShield(state, "unknown-alarm");
+    return;
+  }
   const state = await getState();
   const settings = state.settings || {};
   if (state.mode === "focus") {
@@ -325,6 +429,17 @@ async function handleAuthChanged(payload) {
   if (!same) {
     setActiveIdentity(next);
   }
+  // Installation/startup can only know the last identity (or guest), so it
+  // may briefly arm that identity's list. Re-sync immediately after the page
+  // tells us who is actually using the app; do not wait for a later storage
+  // write that may never happen in an already-hydrated account.
+  const state = await getState();
+  await syncShield(state, `identity-change:${currentAppStateKey()}`);
+  console.info("[zhuoton/shield] identity applied", {
+    identity: { ...activeIdentity },
+    appStateKey: currentAppStateKey(),
+    blockedHosts: (state.blocked || []).map((site) => site.host),
+  });
   return { ok: true, identity: next };
 }
 function normalizeIdentity(payload) {
@@ -344,8 +459,12 @@ function normalizeIdentity(payload) {
   // page confirms who it is.
   return { mode: "anonymous", userId: null };
 }
-chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
+chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   (async () => {
+    // Always resolve identity first. On a fresh SW start (after termination)
+    // activeIdentity is GUEST until storage resolves — any message that
+    // arrives before that would read the wrong slot.
+    await identityReady;
     if (msg.type === "GET_STATE") {
       const state = await getState();
       sendResponse({ state, identity: { ...activeIdentity } });
@@ -376,11 +495,145 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
       handleClearIdentityCache(sendResponse);
       return;
     }
+    else if (msg.type === "SYNC_SHIELD") {
+      // The webapp runs outside the extension's isolated world, so its
+      // visible state can be in page storage rather than chrome.storage.
+      // Accept a small, explicit snapshot to make this account's visible
+      // block list and timer authoritative for the shield.
+      const snapshot = msg.shieldState;
+      let state;
+      if (snapshot && Array.isArray(snapshot.blocked) && snapshot.timer) {
+        const current = await getState();
+        state = await setState({
+          blocked: snapshot.blocked,
+          settings: {
+            ...(current.settings || {}),
+            blockDuringFocusOnly: Boolean(snapshot.blockDuringFocusOnly),
+          },
+          mode: snapshot.timer.mode,
+          running: Boolean(snapshot.timer.running),
+          endsAt: snapshot.timer.endsAt ?? null,
+          pausedRemaining: snapshot.timer.pausedRemaining ?? null,
+          completedRounds: Number.isFinite(snapshot.timer.completedRounds)
+            ? snapshot.timer.completedRounds
+            : 0,
+        });
+        console.info("[zhuoton/shield] received page shield snapshot", {
+          appStateKey: currentAppStateKey(),
+          blockedHosts: snapshot.blocked.map((site) => site?.host),
+          timer: snapshot.timer,
+        });
+      } else {
+        state = await getState();
+        await syncShield(state, "explicit-sync");
+      }
+      sendResponse({ ok: true });
+    }
+    else if (msg.type === "GET_SHIELD_DEBUG") {
+      const state = await getState();
+      const rules = await chrome.declarativeNetRequest.getDynamicRules();
+      sendResponse({
+        state: {
+          running: state.running,
+          mode: state.mode,
+          blockDuringFocusOnly:
+            state.settings?.blockDuringFocusOnly ?? state.blockDuringFocusOnly ?? false,
+          blocked: state.blocked || [],
+        },
+        rules: rules.filter((rule) => rule.id >= SHIELD_RULE_ID_START),
+      });
+    }
+    else if (msg.type === "GET_BLOCKED_PAGE_CONTEXT") {
+      const state = await getState();
+      const candidates = (state.blocked || [])
+        .filter((site) => site && site.enabled !== false)
+        .map((site) => ({ ...site, host: normalizeBlockedHost(site.host) }))
+        .filter((site) => site.host);
+      let matchedRuleId = null;
+      if (sender.tab?.id !== undefined) {
+        try {
+          const matches = await chrome.declarativeNetRequest.getMatchedRules({
+            tabId: sender.tab.id,
+          });
+          matchedRuleId = [...matches.rulesMatchedInfo]
+            .reverse()
+            .find((match) => match.rule.ruleId >= SHIELD_RULE_ID_START)
+            ?.rule.ruleId ?? null;
+        } catch (error) {
+          console.warn("[zhuoton/shield] could not read matched-rule context", error);
+        }
+      }
+      const index = matchedRuleId === null ? 0 : matchedRuleId - SHIELD_RULE_ID_START;
+      const site = candidates[index] || candidates[0] || null;
+      sendResponse({
+        host: site?.host ?? "This site",
+        strict: Boolean(site?.strict),
+        matchedRuleId,
+      });
+    }
     else sendResponse(null);
   })();
   return true; // keep the message channel open for async sendResponse
 });
+// ── Shield re-sync on storage change ─────────────────────────────────────────
+//
+// The webapp writes blocked-site changes directly to chrome.storage.local
+// via app-store.ts writeAppState — it does NOT go through the background's
+// setState(), so syncShield() is never called from that path.
+//
+// This listener closes that gap: whenever the appState slot for the active
+// identity changes we pull the latest state and re-sync the DNR rules.
+// The identity key can change mid-session (sign-in / sign-out), so we check
+// any key that matches the appState: prefix instead of caching it once.
+chrome.storage.onChanged.addListener((changes, area) => {
+  if (area !== "local") return;
+  // Check if any changed key is an appState slot or the timerState
+  const shieldKeys = Object.keys(changes).filter(
+    (k) => k.startsWith("appState:") || k === "timerState",
+  );
+  if (shieldKeys.length === 0) return;
+  // Await identity first so getState() reads the right storage slot,
+  // then re-sync the DNR rules. We do NOT call setState() here to
+  // avoid a write→onChanged→write loop.
+  identityReady
+    .then(() => getState())
+    .then((state) => syncShield(state, `storage-change:${shieldKeys.join(",")}`))
+    .catch((error) => console.error("[zhuoton/shield] storage-triggered sync failed", error));
+});
+
+// ── Startup shield arm ────────────────────────────────────────────────────────
+//
+// When Chrome launches (or the extension updates), the service worker starts
+// fresh with no DNR rules. We must re-arm the shield from storage immediately
+// so sites are blocked even before the webapp tab opens — or if it never opens.
+//
+// onStartup fires on Chrome launch (not on extension reload; onInstalled
+// covers that). Both wait for identityReady so the correct per-user appState
+// slot is read before calling syncShield.
+chrome.runtime.onStartup.addListener(async () => {
+  await identityReady;
+  const state = await getState();
+  await syncShield(state, "startup");
+  // Restore the countdown alarm if the timer was running when Chrome closed.
+  // Without this, a running focus session survives a restart in storage
+  // (running=true, endsAt=<future ms>) but the alarm that would have fired
+  // is gone, so the shield would stay armed forever with no way to end.
+  if (state.running && state.endsAt) {
+    const remaining = state.endsAt - Date.now();
+    if (remaining > 0) {
+      chrome.alarms.create("zhuoton-interval", { when: state.endsAt });
+    } else {
+      // The session ended while Chrome was closed — expire it now.
+      await setState({ running: false, endsAt: null, pausedRemaining: null });
+    }
+  }
+});
+
 chrome.runtime.onInstalled.addListener(async () => {
+  await identityReady;
+  // Arm the shield immediately on install/update — don't wait for the webapp tab.
+  const existingState = await getState();
+  await syncShield(existingState, "installed");
   await setState({});
   // PRD §8.2.3 (background sync) — keep the calendar event cache warm
   // even when no panel/popup is open. The alarm period is 2 minutes,
@@ -504,8 +757,4 @@ async function syncCalendarInBackground() {
     // network blip; the next successful tick will reconcile.
   }
 }
-chrome.alarms.onAlarm.addListener((alarm) => {
-  if (alarm.name === "zhuoton-calendar-sync") {
-    void syncCalendarInBackground();
-  }
-});
+// Calendar-sync alarm is handled by the main onAlarm listener above.

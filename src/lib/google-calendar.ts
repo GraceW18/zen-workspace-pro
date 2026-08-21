@@ -152,29 +152,65 @@ async function callBridge<T extends { ok: boolean; error?: string }>(
  * STATE_CHANGED broadcast would return the PREVIOUS user's blob.
  *
  * No response is awaited — this is best-effort, and the page never
- * blocks on the extension. If the bridge isn't reachable (no
- * extension installed, or the user is in the standalone webapp
- * without the content script), we just silently no-op.
+ * blocks on the extension. If the bridge isn't reachable (no extension
+ * installed, or the user is in the standalone webapp without the content
+ * script), the postMessage simply has no listener and is harmless.
  */
 export function notifyExtensionAuthChanged(payload: {
   mode: "checking" | "anonymous" | "guest" | "signed-in";
   userId: string | null;
 }): void {
   if (typeof window === "undefined") return;
-  if (typeof globalThis.chrome === "undefined" || !globalThis.chrome.runtime?.id) {
-    // Page is not inside an extension context at all — nothing to notify.
-    return;
-  }
   try {
+    // Content scripts run in Chrome's isolated world. The page itself usually
+    // cannot see chrome.runtime, but it can still postMessage to the bridge.
+    // Feature-detecting Chrome here therefore prevented identity syncs.
     window.postMessage(
       { source: "zhuoton-webapp", type: "AUTH_CHANGED", ...payload },
       window.location.origin,
     );
+    console.info("[zhuoton/shield] requested identity sync", {
+      mode: payload.mode,
+      hasExtensionApiInPage: Boolean(globalThis.chrome?.runtime?.id),
+    });
   } catch {
     // postMessage on a detached window can throw — never let it
     // bubble up into the auth action.
   }
 }
+/** Nudge the extension background to re-sync its declarativeNetRequest rules
+ *  after any change to the blocked-site list. The background's
+ *  storage.onChanged listener handles the normal path; this explicit ping
+ *  covers the race where the service worker just woke and hasn't read
+ *  storage yet. Fire-and-forget — callers must not await this.
+ */
+export function notifyExtensionSyncShield(shieldState?: {
+  blocked: unknown[];
+  blockDuringFocusOnly: boolean;
+  timer: {
+    mode: "focus" | "short" | "long";
+    running: boolean;
+    endsAt: number | null;
+    pausedRemaining: number | null;
+    completedRounds: number;
+  };
+}): void {
+  if (typeof window === "undefined") return;
+  try {
+    window.postMessage(
+      { source: "zhuoton-webapp", type: "SYNC_SHIELD", shieldState },
+      window.location.origin,
+    );
+    console.info("[zhuoton/shield] requested rule sync", {
+      hasExtensionApiInPage: Boolean(globalThis.chrome?.runtime?.id),
+      blockedHosts: shieldState?.blocked.map((site: any) => site?.host) ?? [],
+      timer: shieldState?.timer,
+    });
+  } catch {
+    // ignore
+  }
+}
+
 
 /** Interactive connect — shows Google's consent screen if the user hasn't
  *  already granted access, or returns silently if a cached token is still
