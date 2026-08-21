@@ -109,7 +109,7 @@ export function SettingsPanel() {
 
       {/* ── Storage info ─────────────────────────────────────────── */}
       <div className="panel p-4 space-y-3">
-        <h3 className="text-sm font-medium">What persists</h3>
+        <h3 className="text-sm font-medium">What Happens To Your Data</h3>
         <div className="space-y-2 text-xs text-muted-foreground">
           <div className="flex items-start gap-2">
             <span

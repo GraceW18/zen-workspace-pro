@@ -64,7 +64,7 @@ export function IntegrationsPanel() {
           <div className="min-w-0 flex-1">
             <p className="text-sm">Google Calendar</p>
             <p className="text-xs text-muted-foreground">
-              Read-only event sync. Powers the day view and the "next up" line in the timer.
+              Read-only event sync.
             </p>
           </div>
           <button
@@ -105,10 +105,6 @@ export function IntegrationsPanel() {
           )
         )}
       </div>
-      <p className="text-[0.7rem] leading-relaxed text-muted-foreground">
-        Google Calendar runs the real OAuth handshake (chrome.identity, read-only calendar.readonly
-        scope) when opened inside the installed extension.
-      </p>
     </div>
   );
 }

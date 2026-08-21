@@ -347,15 +347,15 @@ export function BlockPanel() {
                 onClick={() => toggleBlocked(b.id)}
                 className={cn(
                   "relative h-5 w-9 shrink-0 rounded-full transition-colors",
-                  b.enabled ? "bg-primary" : "bg-accent",
+                  b.enabled ? "bg-primary" : "bg-foreground/20",
                 )}
                 aria-label={`${b.enabled ? "Disable" : "Enable"} ${b.host}`}
                 title={b.enabled ? "Click to disable" : "Click to enable"}
               >
                 <span
                   className={cn(
-                    "absolute top-0.5 size-4 rounded-full bg-background transition-transform",
-                    b.enabled ? "translate-x-[1.15rem]" : "translate-x-0.5",
+                    "absolute inset-y-0.5 size-4 rounded-full bg-background shadow-sm transition-all duration-200",
+                    b.enabled ? "right-0.5" : "left-0.5",
                   )}
                 />
               </button>
