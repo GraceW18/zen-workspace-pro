@@ -19,4 +19,4 @@
 // To switch environments, change this single constant (and keep
 // manifest.json's content_scripts/externally_connectable matches in
 // sync — see the comment there).
-var APP_ORIGIN = "https://zhuoton.wge1600.workers.dev";
+var APP_ORIGIN = "https://zhuoton.application-web.workers.dev";

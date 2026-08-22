@@ -15,7 +15,7 @@ account adds cross-device sync for activity history and settings.
 > extended, version-controlled, and deployed to Cloudflare Workers
 > without going through the hosted editor.
 
-**Live app:** https://zhuoton.wge1600.workers.dev
+**Live app:** https://zhuoton.application-web.workers.dev
 
 ---
 

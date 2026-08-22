@@ -1,47 +1,9 @@
-// popup.js
-// Loaded by popup.html. Two responsibilities:
-//
-//   1. Set the iframe src from APP_ORIGIN (defined in config.js,
-//      which must load first per popup.html's script order).
-//
-//   2. Bridge OAuth out of the iframe and into a NEW top-level
-//      browser window. Doing OAuth inside the iframe fails because
-//      Google's origin check sees chrome-extension:// as the top-
-//      level origin and returns 403 before the account picker.
-//      Opening the OAuth URL in a new top-level window puts the
-//      request back into a first-party context (top-level origin
-//      becomes https://zhuoton.wge1600.workers.dev), so Google is
-//      happy.
-//
-// Completion detection — why we listen to onUpdated:
-//   We can't rely on chrome.windows.onRemoved alone, because the
-//   natural user flow is: sign in → land on /app in the new tab →
-//   KEEP that tab open to use the workspace. If we only send
-//   OAUTH_FINISHED when the tab is closed, the popup never updates
-//   until the user manually refocuses it.
-//
-//   Instead, watch the OAuth tab's URL via chrome.tabs.onUpdated.
-//   When the tab navigates away from accounts.google.com and back
-//   to the webapp origin (the callback URL, /app, /extension, or
-//   /account), the OAuth is complete — the server has set the
-//   session cookie in the 302 response. Send OAUTH_FINISHED
-//   immediately. The user doesn't have to close anything.
-//
-//   onRemoved is kept as a fallback for the abandoned-flow case.
-//
-// IMPORTANT — chrome.windows.create's Window object does NOT
-// include a `tabs` property in Chrome. You have to use
-// chrome.tabs.query({ windowId }) to find the tab inside the
-// newly-created window. The previous version assumed win.tabs was
-// populated and silently set oauthTabId to undefined, which made
-// the onUpdated listener a no-op. This version uses the query API.
-
 (function () {
   // APP_ORIGIN is provided by config.js. Fall back to the
   // production origin if config.js is ever missing.
   const APP_ORIGIN =
     (typeof window.APP_ORIGIN !== 'undefined' && window.APP_ORIGIN) ||
-    'https://zhuoton.wge1600.workers.dev'
+    'https://zhuoton.application-web.workers.dev'
 
   const iframe = document.getElementById('app')
   const openLink = document.getElementById('open')

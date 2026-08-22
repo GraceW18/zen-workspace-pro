@@ -44,14 +44,14 @@ assets = { directory = "dist/client" }
 # `wrangler tail`; don't put anything sensitive here.
 # -----------------------------------------------------------------------------
 [vars]
-APP_ORIGIN = "https://zhuoton.wge1600.workers.dev"
+APP_ORIGIN = "https://zhuoton.application-web.workers.dev"
 COOKIE_SECURE = "true"
  
 # Google OAuth — identity-only flow.
 # Set the secrets with:
 #   wrangler secret put GOOGLE_OAUTH_CLIENT_ID
 #   wrangler secret put GOOGLE_OAUTH_CLIENT_SECRET
-GOOGLE_OAUTH_REDIRECT_URI = "https://zhuoton.wge1600.workers.dev/api/oauth/google/callback"
+GOOGLE_OAUTH_REDIRECT_URI = "https://zhuoton.application-web.workers.dev/api/oauth/google/callback"
  
 # Microsoft Entra ID (formerly Azure AD) ΓÇö NOT WIRED YET.
 # The button is visible but the wiring lands in a follow-up.

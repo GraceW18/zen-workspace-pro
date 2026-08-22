@@ -358,7 +358,7 @@ export function SignInCard({ onGuest, onSignedIn }: SignInCardProps) {
   //
   // SECURITY: do NOT compare e.origin to window.location.origin
   // here. The sender is the popup (chrome-extension://<id>), the
-  // receiver is the iframe (https://zhuoton.wge1600.workers.dev).
+  // receiver is the iframe (https://zhuoton.application-web.workers.dev).
   // They are different origins by design — that's the whole point
   // of cross-origin postMessage. e.origin will be the *sender's*
   // origin (chrome-extension://...), so the check always fails
