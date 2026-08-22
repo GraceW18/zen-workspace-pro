@@ -237,7 +237,7 @@ export function SignInScreen({
               strokeLinejoin="round"
               className="size-4"
             >
-              <polyline points="9 18 15 12 15 6" />
+              <polyline points="9 6 15 12 9 18" />
             </svg>
           </button>
         </div>

@@ -196,6 +196,8 @@ export type CalEvent = {
   calendarId?: string;
 };
 
+export type Theme = "dark" | "light";
+
 export type Settings = {
   focusMinutes: number;
   shortMinutes: number;
@@ -205,6 +207,15 @@ export type Settings = {
   blockDuringFocusOnly: boolean;
   soundOn: boolean;
   ambientOpacity: number;
+  /**
+   * "dark" (the original, still-default palette) or "light".
+   * Applied to <html> as a class by the effect in FocusProvider
+   * below — see styles.css for the corresponding `.light` token
+   * overrides (the app was dark-only before this field existed,
+   * so `.dark` there is intentionally near-empty and `:root`
+   * carries the dark values directly).
+   */
+  theme: Theme;
 };
 
 export type IntegrationStatus = "disconnected" | "connected" | "expired";
@@ -300,6 +311,7 @@ const initialAppState: AppState = {
     blockDuringFocusOnly: false,
     soundOn: true,
     ambientOpacity: 55,
+    theme: "dark",
   },
   todos: [],
   blocked: [],
@@ -431,9 +443,11 @@ export function FocusProvider({ children }: { children: ReactNode }) {
       if (d1PushTimeoutRef.current) clearTimeout(d1PushTimeoutRef.current);
       d1PushTimeoutRef.current = setTimeout(() => {
         void pushFn({
-          kind: "activity",
-          payload: JSON.stringify(history),
-          version: 0,
+          data: {
+            kind: "activity",
+            payload: JSON.stringify(history),
+            version: 0,
+          }
         }).catch(() => {
           // Best-effort — next state change will reschedule
         });
@@ -448,6 +462,20 @@ export function FocusProvider({ children }: { children: ReactNode }) {
       if (d1PushTimeoutRef.current) clearTimeout(d1PushTimeoutRef.current);
     };
   }, []);
+
+  // ── Theme: mirror settings.theme onto <html> as a class ──────────────────
+  // styles.css keys its color tokens off `.dark` / `.light` on the root
+  // element (see @custom-variant dark (&:is(.dark *)) at the top of that
+  // file). This is the one place that class gets set, so every panel that
+  // reads `state.settings.theme` (e.g. AmbiencePanel's toggle) and every
+  // CSS token in styles.css stay in sync without each panel touching the
+  // DOM itself. Runs on mount and on every theme change, including the
+  // hydrated value coming back from readAppState.
+  useEffect(() => {
+    const root = document.documentElement;
+    root.classList.remove("dark", "light");
+    root.classList.add(appState.settings.theme);
+  }, [appState.settings.theme]);
 
   // Sync auth state across all open same-origin contexts via BroadcastChannel.
   // When another tab signs in / out / continues-as-guest, this tab must:
@@ -568,7 +596,7 @@ export function FocusProvider({ children }: { children: ReactNode }) {
   const signIn = useCallback(
     async (email: string, password: string): Promise<SignInResult> => {
       try {
-        const result = await signInFn({ email, password });
+        const result = await signInFn({ data: {email, password } });
         if (result.mode === "signed-in") {
           // Reset in-memory state to defaults BEFORE we read from the
           // new identity's slot — otherwise any unsaved state from the
@@ -611,7 +639,7 @@ export function FocusProvider({ children }: { children: ReactNode }) {
 
           // Pull activity from D1 and merge with current session history
           try {
-            const data = await pullFn({ kinds: ["activity"] });
+            const data = await pullFn({ data: { kinds: ["activity"] } });
             if (data.data["activity"]?.payload) {
               const remote = JSON.parse(
                 data.data["activity"].payload,
@@ -642,7 +670,7 @@ export function FocusProvider({ children }: { children: ReactNode }) {
       displayName?: string,
     ): Promise<SignInResult> => {
       try {
-        const result = await signUpFn({ email, password, displayName });
+        const result = await signUpFn({ data: { email, password, displayName } });
         if (result.mode === "signed-in") {
           // Fresh user — start from defaults, no migration needed.
           setAppState({ ...initialAppState });

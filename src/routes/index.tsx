@@ -40,14 +40,14 @@ export const Route = createFileRoute("/")({
 });
 
 const FEATURES = [
-  { icon: Timer, title: "Pomodoro, your rhythm", body: "Focus, short and long intervals are all tunable. Auto-chain rounds, or stop after each one." },
-  { icon: ShieldBan, title: "A shield that holds", body: "Soft blocks make you wait. Strict blocks don't open until the round ends." },
+  { icon: Timer, title: "Pomodoro, Your Rhythm", body: "Focus, short and long intervals are all tunable. Auto-chain rounds, or stop after each one." },
+  { icon: ShieldBan, title: "A Site Blocker to Remind You", body: "Soft blocks make you wait. Strict blocks don't open until the round ends." },
   { icon: ListTodo, title: "Tasks with tags", body: "Tag, estimate in pomodoros, filter, and pin one task to the timer ring." },
-  { icon: CalendarDays, title: "Calendar, quieted", body: "Google Calendar rendered as a single calm column. Next event surfaces inside the timer." },
-  { icon: TrendingUp, title: "Activity heatmap", body: "Nineteen weeks of focus minutes, streaks, and a weekly rhythm bar." },
-  { icon: SquarePen, title: "Notes that travel", body: "Write in the panel, download as Markdown, HTML, or plain text — your notes, your format." },
-  { icon: ImageIcon, title: "Your own ambience", body: "Upload any photo or GIF, dial the scrim, and make the surface yours." },
-  { icon: Plug, title: "Integrations that respect the work", body: "Google Calendar for time. Tasks stay where you can see them." },
+  { icon: CalendarDays, title: "Simple Calendar", body: "Google Calendar rendered as a single calm column. Next event surfaces inside the timer." },
+  { icon: TrendingUp, title: "Activity Heatmap", body: "Nineteen weeks of focus minutes, streaks, and a weekly rhythm bar." },
+  { icon: SquarePen, title: "Notes that Travel", body: "Write in the panel, download as Markdown, HTML, or plain text — your notes, your format." },
+  { icon: ImageIcon, title: "Your own Ambience", body: "Upload any photo or GIF, dial the scrim, and make the surface yours." },
+  { icon: Plug, title: "Integrations that Respect the Work", body: "Google Calendar for time. Tasks stay where you can see them." },
 ];
 
 const PRICING = [
@@ -126,13 +126,13 @@ function Landing() {
         <div className="absolute inset-0 bg-gradient-to-b from-background/70 via-background/90 to-background" />
         <div className="relative mx-auto max-w-3xl px-6 py-24 text-center md:py-32">
           <span className="rounded-full border border-border px-3 py-1 text-[0.7rem] uppercase tracking-[0.2em] text-muted-foreground">
-            Chrome extension · MV3 · ⌘K everywhere
+            Chrome Extension · Web Application
           </span>
           <h1 className="mt-6 text-5xl leading-[1.05] md:text-7xl">
             The focus layer that travels with every tab.
           </h1>
           <p className="mx-auto mt-5 max-w-xl text-base text-muted-foreground">
-            A tunable pomodoro, a shield that actually holds, tagged tasks, your calendar without
+            A tunable pomodoro, a site blocker to keep you in the right direction, tagged tasks, your calendar without
             the noise, and notes you can download in any format. In-page when you need it. Full
             screen when you don't.
           </p>
@@ -141,7 +141,7 @@ function Landing() {
               to="/app"
               className="rounded-full border border-border px-6 py-3 text-sm font-medium transition-colors hover:bg-accent"
             >
-              Open the workspace
+              Open the Workspace
             </Link>
             <button
               onClick={() => setShowCmd(true)}
@@ -151,12 +151,6 @@ function Landing() {
               <Command className="size-4" /> Try ⌘K
             </button>
           </div>
-          <button
-            onClick={download}
-            className="mx-auto mt-5 flex items-center gap-2 text-xs text-muted-foreground underline-offset-4 hover:text-foreground hover:underline"
-          >
-            <Download className="size-3.5" /> Download the unpacked MV3 build
-          </button>
         </div>
       </section>
 
@@ -188,8 +182,11 @@ function Landing() {
                 View Two · Command palette
               </p>
               <p className="mt-3 text-sm leading-relaxed text-muted-foreground">
+                Take a peek at the features
+                {/* TO BE ADDED
                 Press ⌘K from anywhere in the app to jump to any panel, start a timer, add a task, or
                 change settings — without lifting your hands from the keyboard.
+                */}
               </p>
             </div>
             <span className="text-sm text-foreground group-hover:text-primary">Open →</span>
@@ -198,7 +195,7 @@ function Landing() {
       </section>
 
       <section className="mx-auto max-w-6xl px-6 py-10">
-        <h2 className="text-3xl">Everything in one quiet surface</h2>
+        <h2 className="text-3xl">Everything in one simple surface</h2>
         <div className="mt-8 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
           {FEATURES.map((f) => (
             <div key={f.title} className="panel p-5">
@@ -211,63 +208,17 @@ function Landing() {
       </section>
 
       <section className="mx-auto max-w-6xl px-6 py-16">
-        <h2 className="text-3xl">Pricing</h2>
+        <h2 className="text-3xl">Features</h2>
         <p className="mt-1 text-sm text-muted-foreground">
-          Free forever for your normal focus sessions. Pro unlocks syncing to third-parties + a more personalized experience.
+          Free forever for your normal focus sessions. No Pro features (at the moment). No need to sign up for an account.
+          Making an account is only needed if you want to save your activity.
         </p>
-        <div className="mt-8 grid gap-4 md:grid-cols-3">
-          {PRICING.map((p) => (
-            <div
-              key={p.name}
-              className={`panel flex flex-col p-6 ${p.featured ? "border-primary/60 warm-wash" : ""}`}
-            >
-              <p className="text-sm text-muted-foreground">{p.name}</p>
-              <p className="mt-2 text-display text-4xl">{p.price}</p>
-              <p className="mt-1 text-xs text-muted-foreground">{p.line}</p>
-              <ul className="mt-5 flex-1 space-y-2 text-sm">
-                {p.items.map((i) => (
-                  <li key={i} className="flex items-start gap-2">
-                    <Check className="mt-0.5 size-3.5 shrink-0 text-primary" />
-                    <span className="text-muted-foreground">{i}</span>
-                  </li>
-                ))}
-              </ul>
-              <Link
-                to="/app"
-                className={`mt-6 rounded-full px-4 py-2.5 text-center text-sm font-medium transition-colors ${
-                  p.featured
-                    ? "bg-primary text-primary-foreground"
-                    : "border border-border hover:bg-accent"
-                }`}
-              >
-                Start free
-              </Link>
-            </div>
-          ))}
-        </div>
       </section>
 
       <section className="mx-auto max-w-6xl px-6 pb-20">
         <div className="panel p-7">
-          <h2 className="text-2xl">Install the unpacked build</h2>
-          <ol className="mt-4 grid gap-2 text-sm text-muted-foreground sm:grid-cols-2 lg:grid-cols-4">
-            {[
-              "Download and unzip the package.",
-              "Open chrome://extensions in any Chromium browser.",
-              "Turn on Developer mode, top right.",
-              "Load unpacked, then select the folder.",
-            ].map((s, i) => (
-              <li key={s} className="rounded-lg border border-border/70 bg-surface px-3 py-3">
-                <span className="text-primary">{i + 1}.</span> {s}
-              </li>
-            ))}
-          </ol>
-          <button
-            onClick={download}
-            className="mt-5 flex items-center gap-2 rounded-full bg-primary px-5 py-2.5 text-sm font-semibold text-primary-foreground"
-          >
-            <Download className="size-4" /> Download zhuoton-extension.zip
-          </button>
+          <h2 className="text-2xl">Found A Bug or Want More Features?</h2>
+          <p>Please make a request on the GitHub repository: https://github.com/GraceW18/zen-workspace-pro</p>
         </div>
       </section>
 

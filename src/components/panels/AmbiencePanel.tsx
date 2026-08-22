@@ -1,5 +1,5 @@
 import { useRef, useState } from "react";
-import { ImageUp, Trash2 } from "lucide-react";
+import { ImageUp, Moon, Sun, Trash2 } from "lucide-react";
 import { useFocus } from "@/lib/focus-store";
 import { cn } from "@/lib/utils";
 import { NumberStepper } from "@/components/ui/number-stepper";
@@ -41,9 +41,39 @@ export function AmbiencePanel() {
     reader.readAsDataURL(file);
   };
 
+  const theme = state.settings.theme;
+
   return (
     <div className="space-y-5">
       <div>
+        <h3 className="text-sm">Appearance</h3>
+        <p className="text-xs text-muted-foreground">Choose how Zhuoton looks.</p>
+        <div className="mt-3 inline-flex rounded-lg border border-border bg-surface p-1">
+          {(
+            [
+              { id: "dark" as const, label: "Dark", Icon: Moon },
+              { id: "light" as const, label: "Light", Icon: Sun },
+            ]
+          ).map(({ id, label, Icon }) => (
+            <button
+              key={id}
+              onClick={() => setSettings({ theme: id })}
+              className={cn(
+                "flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs transition-colors",
+                theme === id
+                  ? "bg-primary/15 text-primary"
+                  : "text-muted-foreground hover:text-foreground",
+              )}
+              aria-pressed={theme === id}
+            >
+              <Icon className="size-3.5" />
+              {label}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      <div className="border-t border-border pt-4">
         <h3 className="text-sm">Background</h3>
         <p className="text-xs text-muted-foreground">
           Upload a photo or GIF, or pick a preset. Stored locally on your device.

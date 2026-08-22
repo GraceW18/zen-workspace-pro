@@ -138,11 +138,89 @@
   color-scheme: dark;
 }
 
+/*
+ * Light theme — mirrors every token set in :root above, tuned so the
+ * same semantic names (surface/foreground/primary/accent/etc.) still
+ * read correctly on a light ground. Warm paper background, ink text,
+ * same matcha/terra accent hues darkened slightly for AA contrast on
+ * white rather than on --moss.
+ */
+.light {
+  color-scheme: light;
+
+  --background: #F5F3EC;
+  --foreground: #262B22;
+
+  --surface: #FFFFFF;
+  --surface-raised: #F0EDE4;
+
+  --card: #FFFFFF;
+  --card-foreground: #262B22;
+  --popover: #FFFFFF;
+  --popover-foreground: #262B22;
+
+  --primary: #5F7359;
+  --primary-foreground: #F5F3EC;
+
+  --secondary: #EBE7DB;
+  --secondary-foreground: #262B22;
+
+  --muted: #EDEAE0;
+  --muted-foreground: rgba(38,43,34,0.58);
+
+  --accent: #E3E0D2;
+  --accent-foreground: #262B22;
+
+  --break: #B15F49;
+  --break-foreground: #F5F3EC;
+
+  --destructive: #B15F49;
+  --destructive-foreground: #F5F3EC;
+
+  --border: rgba(38,43,34,0.12);
+  --input: rgba(38,43,34,0.08);
+  --ring: #5F7359;
+
+  --matcha: #5F7359;
+  --terra: #B15F49;
+  --oat: #262B22;
+  --moss: #F5F3EC;
+  --lichen: #FFFFFF;
+
+  --chart-1: #5F7359;
+  --chart-2: #B15F49;
+  --chart-3: #93805a;
+  --chart-4: #4f6a4b;
+  --chart-5: #7a5f43;
+
+  --sidebar: #EFEBE0;
+  --sidebar-foreground: #262B22;
+  --sidebar-primary: #5F7359;
+  --sidebar-primary-foreground: #F5F3EC;
+  --sidebar-accent: #FFFFFF;
+  --sidebar-accent-foreground: #262B22;
+  --sidebar-border: rgba(38,43,34,0.10);
+  --sidebar-ring: #5F7359;
+
+  --shadow-panel: 0 24px 60px -18px rgba(38,43,34,0.16);
+  --shadow-soft: 0 8px 24px -12px rgba(38,43,34,0.12);
+
+  --gradient-warm: linear-gradient(
+    135deg,
+    rgba(95,115,89,0.10),
+    rgba(177,95,73,0.05)
+  );
+}
+
 @layer base {
   * {
     border-color: var(--color-border);
   }
 
+  /* Pre-hydration fallback only — the FocusProvider effect adds
+     .dark or .light to <html> on mount per settings.theme, and
+     those classes' own `color-scheme` declarations above take
+     over immediately after. */
   html {
     color-scheme: dark;
   }
