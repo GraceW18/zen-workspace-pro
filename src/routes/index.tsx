@@ -5,8 +5,10 @@ import {
   Command,
   Check,
   Download,
+  GitBranch,
   ImageIcon,
   ListTodo,
+  MessageSquarePlus,
   Plug,
   ShieldBan,
   SquarePen,
@@ -81,19 +83,7 @@ const PRICING = [
 function Landing() {
   const [showCmd, setShowCmd] = React.useState(false);
   const download = () => {
-    fetch("/zhuoton-extension.zip")
-      .then((res) => {
-        if (!res.ok) throw new Error(`Download failed: ${res.status}`);
-        return res.blob();
-      })
-      .then((blob) => {
-        const a = document.createElement("a");
-        a.href = URL.createObjectURL(blob);
-        a.download = "zhuoton-extension.zip";
-        a.click();
-        URL.revokeObjectURL(a.href);
-      })
-      .catch((err) => alert(err.message));
+    window.location.href = "https://github.com/GraceW18/zen-workspace-pro/releases/latest/download/zhuoton-extension.zip";
   };
 
   return (
@@ -215,11 +205,61 @@ function Landing() {
         </p>
       </section>
 
-      <section className="mx-auto max-w-6xl px-6 pb-20">
-        <div className="panel p-7">
-          <h2 className="text-2xl">Found A Bug or Want More Features?</h2>
-          <p>Please make a request on the GitHub repository: https://github.com/GraceW18/zen-workspace-pro</p>
+            <section className="mx-auto max-w-6xl px-6 py-16">
+        <div className="panel grid gap-8 p-8 md:grid-cols-[1.1fr_1fr] md:items-center">
+          <div>
+            <span className="rounded-full border border-border px-3 py-1 text-[0.7rem] uppercase tracking-[0.2em] text-primary">
+              Chrome extension
+            </span>
+            <h2 className="mt-4 text-3xl">Get Zhuoton in your browser</h2>
+            <p className="mt-3 max-w-md text-sm leading-relaxed text-muted-foreground">
+              Zhuoton isn't on the Chrome Web Store — it's a free, unpacked
+              extension you load yourself in about a minute. No account,
+              no review wait, no listing fee passed on to you.
+            </p>
+            <button
+              onClick={download}
+              className="mt-6 inline-flex items-center gap-2 rounded-full bg-primary px-6 py-3 text-sm font-medium text-primary-foreground transition-opacity hover:opacity-90"
+            >
+              <Download className="size-4" /> Download latest release
+            </button>
+          </div>
+          <ol className="space-y-3 text-sm text-muted-foreground">
+            {[
+              "Download and unzip the release above.",
+              <>Open <code className="rounded bg-accent px-1.5 py-0.5 text-foreground">chrome://extensions</code> in Chrome.</>,
+              "Toggle Developer mode on, top-right corner.",
+              <><span className="text-foreground">Load unpacked</span> → select the unzipped folder.</>,
+            ].map((step, i) => (
+              <li key={i} className="flex items-start gap-3">
+                <span className="mt-0.5 flex size-5 shrink-0 items-center justify-center rounded-full bg-primary/15 text-[0.7rem] font-semibold text-primary">
+                  {i + 1}
+                </span>
+                <span className="leading-relaxed">{step}</span>
+              </li>
+            ))}
+          </ol>
         </div>
+      </section>
+
+      <section className="mx-auto max-w-6x1 px-6 pb-20">
+        <div className="panel flex flex-col items-start gap-5 p-8 sm:flex-row sm:items-center sm: justify-between">
+          <div className="flex items-start gap-4">
+            <span className="flex size-10 shrink-0 items-center justify-center rounded-full bg-primary/15 text-primary">
+              <MessageSquarePlus className="size-5" />
+            </span>
+          </div>
+            <h2 className="text-xl">Found a bug or want a new feature?</h2>
+            <p className="mt-1.5 max-w-md text-sm leading-relaxed text-muted-foreground">
+              Zhuoton is open source. File an issue, open a PR, or just see what's cooking.
+            </p>
+        </div>
+        <a href="https://github.com/GraceW18/zen-workspace-pro"
+          target="_blank"
+          rel="noreferrer"
+          className="flex shrink-0 items-center gap-2 rounded-full border border-border px-5 py-2.5 text-sm font-medium transition-colors hover:bg-accent">
+            <GitBranch className="size-4" /> View on GitHub
+          </a>
       </section>
 
       <footer className="border-t border-border/60 py-8">

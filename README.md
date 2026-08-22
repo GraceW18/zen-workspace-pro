@@ -29,6 +29,7 @@ account adds cross-device sync for activity history and settings.
 - [Environment variables](#environment-variables)
 - [Build & deploy](#build--deploy)
 - [Chrome extension](#chrome-extension)
+- [Install it (no build required)](#install-it-no-build-required)
 - [Integrations](#integrations)
   - [Google Calendar](#google-calendar)
 - [Notes: local export](#notes-local-export)
@@ -236,19 +237,25 @@ out-of-band via `wrangler secret put <NAME>` — they never appear in
 
 ## Chrome extension
 
-The extension lives in `extension/`. It does not have a build step
-of its own — the files are loaded as-is by Chrome.
+Zhuotoon isn't published on the Chrome Web Store. Instead, it's distributed as a plain unpacked extension, installed with Chrome's built-in Developer mode.
 
-To load it as an unpacked extension during development:
+### Install it (no build required)
 
-1. `chrome://extensions` → enable Developer mode.
-2. "Load unpacked" → pick the `extension/` directory.
-3. Make sure `extension/config.js`'s `APP_ORIGIN` matches the origin
-   you started the webapp on (e.g. `http://localhost:5173` for
-   `npm run dev`).
+1. Grab the latest `zhuoton-extension.zip` from the [Releases page](https://github.com/GraceW18/zen-workspace-pro/releases). It's pre-built, so you don't need to clone the repo or run anything.
 
-Reload the extension any time you edit a file in `extension/` (the
-service worker restarts on reload — no state carries over).
+2. Unzip it. You should end up with a folder (e.g. `extension/` ) containing `manifest.json` at the top leve.
+
+3. In Chrome, go to `chrome://extensions` .
+
+4. Toggle **Developer mode** on the top-right corner.
+
+5. Click **Load unpacked** and select the unzipped folder.
+
+That's it! Zhuoton's icon should now show up in your toolbar. Pin it for easier access.
+
+**Updating:** when a new release comes out, download the new zip, unzip it over the old folder (or a fresh one), then go back to `chrome://extensions` and click the refresh icon on Zhuoton's card. Chrome doesn't auto-update unpacked extensions, so this is a manual step each time.
+
+The extension lives in `extension/`. It does not have a build step of its own (the files are loaded as-is by Chrome).
 
 ### Extension ↔ webapp contract
 
