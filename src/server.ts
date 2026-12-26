@@ -40,6 +40,8 @@ function synthAppEnv(env: Record<string, unknown>): AppEnv {
       (env["GOOGLE_OAUTH_REDIRECT_URI"] as string) ??
       `${(env["APP_ORIGIN"] as string) ?? ""}/api/oauth/google/callback`,
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    RESEND_API_KEY: String(env["RESEND_API_KEY"] ?? ""),
+    RESET_FROM: String(env["RESET_FROM"] ?? ""),
     DB: env["DB"] as any,
   };
 }

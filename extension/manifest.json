@@ -9,7 +9,6 @@
     "tabs",
     "declarativeNetRequest",
     "declarativeNetRequestWithHostAccess",
-    "declarativeNetRequestFeedback",
     "alarms",
     "unlimitedStorage",
     "identity"

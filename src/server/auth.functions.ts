@@ -7,11 +7,6 @@
 // pair (requestPasswordReset, confirmPasswordReset).
 //
 // What we deliberately do NOT do here:
-//   - We do not send the password-reset email. The "request"
-//     function inserts a token row and returns ok; a separate
-//     worker (e.g. a Cloudflare Email Worker or a Send/Resend
-//     integration) reads the row and sends. That keeps the auth
-//     RPC hot path free of email-vendor latency.
 //   - We do not implement "merge guest into signed-in" data
 //     migration here. The webapp reads its localStorage
 //     chrome.storage.local mirror before signing in, captures a
@@ -181,7 +176,7 @@ export const signUpWithPassword = createServerFn({ method: 'POST' })
     const displayName =
       data.displayName && data.displayName.length > 0
         ? data.displayName
-        : data.email.split('@')[0]
+        : data.email.split('@')[0] ?? 'User'
 
     const user: UserRow = {
       id: crypto.randomUUID(),
@@ -409,14 +404,29 @@ export const requestPasswordReset = createServerFn({ method: 'POST' })
       perAccountKey: data.email,
     })
 
+    const env = getAppEnv()
+    if (!env.RESEND_API_KEY || !env.RESET_FROM) throw new Error('Recovery unavailable')
     const user = await findUserByEmail(data.email)
-    if (user) {
-      // Reset delivery is pending. Never emit reset credentials into logs.
+    if (user?.password_hash) {
+      const { newPasswordResetToken } = await import('./crypto-helpers.server')
+      const { raw, hash } = newPasswordResetToken()
+      await env.DB.prepare('INSERT OR REPLACE INTO password_resets(user_id,token_hash,expires_at) VALUES(?,?,?)')
+        .bind(user.id, hash, Date.now() + 900000).run()
+      const link = new URL('/recover', env.APP_ORIGIN)
+      link.hash = raw
+      try {
+        const response = await fetch('https://api.resend.com/emails', {
+          method: 'POST', redirect: 'error',
+          headers: { Authorization: 'Bearer ' + env.RESEND_API_KEY, 'Content-Type': 'application/json' },
+          body: JSON.stringify({ from: env.RESET_FROM, to: [user.email], subject: 'Reset your Zhuoton password',
+            text: 'Choose a new password within 15 minutes: ' + link.href + '\\nIf you did not request this, ignore this message.' }),
+        })
+        if (!response.ok) throw new Error()
+      } catch {
+        console.error('[recovery] delivery failed')
+        await env.DB.prepare('DELETE FROM password_resets WHERE token_hash=?').bind(hash).run()
+      }
     } else {
-      // No user. Burn a similar amount of CPU to keep the
-      // timing flat. We do a single scrypt compare with the
-      // dummy hash ΓÇö same cost class as the user-found path's
-      // token-hash.
       await verifyPasswordHash(null, null, null, 'timing-decoy')
     }
     return { ok: true }
@@ -430,18 +440,6 @@ export const requestPasswordReset = createServerFn({ method: 'POST' })
 export const confirmPasswordReset = createServerFn({ method: 'POST' })
   .validator(passwordResetConfirmInputSchema)
   .handler(async ({ data }): Promise<{ ok: true }> => {
-    // The token validation lives in the email worker (which
-    // holds the un-hashed tokens). The webapp only ever
-    // sees the token after the email worker has resolved
-    // it to a user. For the MVP we accept the token and
-    // look it up in the (TODO) password_resets table; the
-    // email worker is responsible for that table's lifecycle.
-    //
-    // To keep this code compilable and testable in isolation
-    // we implement a "the user must re-authenticate via a
-    // one-time link" path that calls back into the auth
-    // functions once the token is validated. The token
-    // validation is delegated to a small helper:
     return confirmPasswordResetImpl(data)
   })
 
@@ -453,23 +451,19 @@ async function confirmPasswordResetImpl(
   if (!strength.ok) {
     throw new AuthError('weak_password', strength.reason ?? 'Weak password.')
   }
-  // The actual user lookup goes through a stub
-  // (validateResetToken) that the email-worker integration
-  // implements. For the MVP we just throw; the email-worker
-  // PR will wire this up.
-  //
-  // We intentionally do not implement a table here because
-  // the auth slice shouldn't own the email vendor's data
-  // model. The contract is: confirm-reset receives a token,
-  // the email-worker has signed a JWT (or similar) that
-  // proves the token was issued by us, and we look up the
-  // user from the JWT claims.
-  throw new AuthError(
-    'not_implemented',
-    'Password reset confirm is wired by the email worker. ' +
-      'See the confirmPasswordReset comment for the integration seam.',
-    501,
-  )
+  const { sha256Hex } = await import('./crypto-helpers.server')
+  const { hashPassword } = await import('./password.server')
+  const db = getAppEnv().DB
+  const digest = sha256Hex(data.token)
+  const valid = await db.prepare('SELECT user_id FROM password_resets WHERE token_hash=? AND expires_at>?').bind(digest, Date.now()).first()
+  if (!valid) throw new Error('Invalid or expired link')
+  const { hash, salt, params } = await hashPassword(data.newPassword)
+  const result = await db.prepare(`UPDATE users SET password_hash=?, password_salt=?, password_params=?, updated_at=?
+    WHERE id=(SELECT user_id FROM password_resets WHERE token_hash=? AND expires_at>?)`)
+    .bind(hash, salt, params, Date.now(), digest, Date.now()).run()
+  // Some SQLite adapters count the trigger's deletes as changes too.
+  if (result.meta.changes < 1) throw new Error('Invalid or expired link')
+  return { ok: true }
 }
 
 // -----------------------------------------------------------------------------

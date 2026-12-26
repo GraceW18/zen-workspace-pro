@@ -72,11 +72,11 @@ class __DevRateLimit implements RateLimitBackend {
     const hits = this.buckets.get(key) ?? []
     // Drop stale hits (older than the window).
     let i = 0
-    while (i < hits.length && hits[i] < cutoff) i++
+    while (i < hits.length && hits[i]! < cutoff) i++
     const fresh = i === 0 ? hits : hits.slice(i)
 
     if (fresh.length >= max) {
-      const oldest = fresh[0]
+      const oldest = fresh[0]!
       const retryAfterMs = Math.max(0, oldest + windowMs - now)
       this.buckets.set(key, fresh)
       return { ok: false, retryAfterMs }

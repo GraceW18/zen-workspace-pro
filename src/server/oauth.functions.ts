@@ -150,7 +150,7 @@ export const startGoogleOAuth = createServerFn({ method: 'GET' })
     // The request URL itself is discarded; we 302 to Google.
     throw redirect({
       href: googleAuthUrl(env, state, challenge),
-      status: 302,
+      statusCode: 302,
     })
   })
 

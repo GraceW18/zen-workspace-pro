@@ -87,7 +87,7 @@ export const authMiddleware = createMiddleware({ type: 'function' }).server(
         createdAt: userRow.created_at,
       },
     }
-    return next({ context: { auth } })
+    return next({ context: { auth: auth as AuthContext } })
   },
 )
 

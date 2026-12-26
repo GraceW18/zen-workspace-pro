@@ -196,6 +196,7 @@ export async function verifyPasswordHash(
 async function pickDummy(): Promise<{ hash: string; salt: string; params: PasswordParams }> {
   const composite = await getDummyHash()
   const [saltB64, hashB64] = composite.split(':')
+  if (!saltB64 || !hashB64) throw new Error('Invalid dummy hash')
   return { salt: saltB64, hash: hashB64, params: dummyParams }
 }
 

@@ -347,7 +347,7 @@ export function subscribeToAppState(
     const key = appStateKeyFor(identity);
     const listener = (changes: Record<string, chrome.storage.StorageChange>) => {
       if (key in changes) {
-        callback((changes[key].newValue as AppState | undefined) ?? null);
+        callback((changes[key]?.newValue as AppState | undefined) ?? null);
       }
     };
     chrome.storage.onChanged.addListener(listener);
@@ -430,7 +430,7 @@ export function hydrateAppState(stored: AppState | null): AppState {
     settings: {
       ...stored.settings,
       blockDuringFocusOnly:
-        stored.blockDuringFocusOnly ?? stored.settings?.blockDuringFocusOnly ?? false,
+        stored.settings?.blockDuringFocusOnly ?? stored.blockDuringFocusOnly ?? false,
     },
     // Schema-version backfill for fields added after the user's last
     // write. Any todo missing `focusMinutesAtCreation` or

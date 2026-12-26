@@ -64,8 +64,8 @@ function stripLegacyMinuteFields(raw: Record<string, unknown>): TimerState {
 export async function readTimerState(): Promise<TimerState> {
   if (hasExtension()) {
     const result = await chrome.storage.local.get("timerState");
-    if (result.timerState) {
-      return stripLegacyMinuteFields(result.timerState);
+    if (result["timerState"]) {
+      return stripLegacyMinuteFields(result["timerState"] as Record<string, unknown>);
     }
     return { ...TIMER_DEFAULTS };
   }

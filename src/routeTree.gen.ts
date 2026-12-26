@@ -12,6 +12,9 @@ import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as AppRouteImport } from './routes/app'
 import { Route as ExtensionRouteImport } from './routes/extension'
+import { Route as PrivacyRouteImport } from './routes/privacy'
+import { Route as RecoverRouteImport } from './routes/recover'
+import { Route as TermsRouteImport } from './routes/terms'
 import { Route as ApiOauthGoogleIndexRouteImport } from './routes/api/oauth/google/index'
 import { Route as ApiOauthGoogleCallbackRouteImport } from './routes/api/oauth/google/callback'
 import { Route as ApiOauthMicrosoftCallbackRouteImport } from './routes/api/oauth/microsoft/callback'
@@ -29,6 +32,21 @@ const AppRoute = AppRouteImport.update({
 const ExtensionRoute = ExtensionRouteImport.update({
   id: '/extension',
   path: '/extension',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const PrivacyRoute = PrivacyRouteImport.update({
+  id: '/privacy',
+  path: '/privacy',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const RecoverRoute = RecoverRouteImport.update({
+  id: '/recover',
+  path: '/recover',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const TermsRoute = TermsRouteImport.update({
+  id: '/terms',
+  path: '/terms',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ApiOauthGoogleIndexRoute = ApiOauthGoogleIndexRouteImport.update({
@@ -52,6 +70,9 @@ export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/app': typeof AppRoute
   '/extension': typeof ExtensionRoute
+  '/privacy': typeof PrivacyRoute
+  '/recover': typeof RecoverRoute
+  '/terms': typeof TermsRoute
   '/api/oauth/google/callback': typeof ApiOauthGoogleCallbackRoute
   '/api/oauth/microsoft/callback': typeof ApiOauthMicrosoftCallbackRoute
   '/api/oauth/google/': typeof ApiOauthGoogleIndexRoute
@@ -60,6 +81,9 @@ export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/app': typeof AppRoute
   '/extension': typeof ExtensionRoute
+  '/privacy': typeof PrivacyRoute
+  '/recover': typeof RecoverRoute
+  '/terms': typeof TermsRoute
   '/api/oauth/google/callback': typeof ApiOauthGoogleCallbackRoute
   '/api/oauth/microsoft/callback': typeof ApiOauthMicrosoftCallbackRoute
   '/api/oauth/google': typeof ApiOauthGoogleIndexRoute
@@ -69,6 +93,9 @@ export interface FileRoutesById {
   '/': typeof IndexRoute
   '/app': typeof AppRoute
   '/extension': typeof ExtensionRoute
+  '/privacy': typeof PrivacyRoute
+  '/recover': typeof RecoverRoute
+  '/terms': typeof TermsRoute
   '/api/oauth/google/callback': typeof ApiOauthGoogleCallbackRoute
   '/api/oauth/microsoft/callback': typeof ApiOauthMicrosoftCallbackRoute
   '/api/oauth/google/': typeof ApiOauthGoogleIndexRoute
@@ -79,6 +106,9 @@ export interface FileRouteTypes {
     | '/'
     | '/app'
     | '/extension'
+    | '/privacy'
+    | '/recover'
+    | '/terms'
     | '/api/oauth/google/callback'
     | '/api/oauth/microsoft/callback'
     | '/api/oauth/google/'
@@ -87,6 +117,9 @@ export interface FileRouteTypes {
     | '/'
     | '/app'
     | '/extension'
+    | '/privacy'
+    | '/recover'
+    | '/terms'
     | '/api/oauth/google/callback'
     | '/api/oauth/microsoft/callback'
     | '/api/oauth/google'
@@ -95,6 +128,9 @@ export interface FileRouteTypes {
     | '/'
     | '/app'
     | '/extension'
+    | '/privacy'
+    | '/recover'
+    | '/terms'
     | '/api/oauth/google/callback'
     | '/api/oauth/microsoft/callback'
     | '/api/oauth/google/'
@@ -104,6 +140,9 @@ export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   AppRoute: typeof AppRoute
   ExtensionRoute: typeof ExtensionRoute
+  PrivacyRoute: typeof PrivacyRoute
+  RecoverRoute: typeof RecoverRoute
+  TermsRoute: typeof TermsRoute
   ApiOauthGoogleCallbackRoute: typeof ApiOauthGoogleCallbackRoute
   ApiOauthMicrosoftCallbackRoute: typeof ApiOauthMicrosoftCallbackRoute
   ApiOauthGoogleIndexRoute: typeof ApiOauthGoogleIndexRoute
@@ -130,6 +169,27 @@ declare module '@tanstack/react-router' {
       path: '/extension'
       fullPath: '/extension'
       preLoaderRoute: typeof ExtensionRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/privacy': {
+      id: '/privacy'
+      path: '/privacy'
+      fullPath: '/privacy'
+      preLoaderRoute: typeof PrivacyRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/recover': {
+      id: '/recover'
+      path: '/recover'
+      fullPath: '/recover'
+      preLoaderRoute: typeof RecoverRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/terms': {
+      id: '/terms'
+      path: '/terms'
+      fullPath: '/terms'
+      preLoaderRoute: typeof TermsRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/api/oauth/google/': {
@@ -160,6 +220,9 @@ const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   AppRoute: AppRoute,
   ExtensionRoute: ExtensionRoute,
+  PrivacyRoute: PrivacyRoute,
+  RecoverRoute: RecoverRoute,
+  TermsRoute: TermsRoute,
   ApiOauthGoogleCallbackRoute: ApiOauthGoogleCallbackRoute,
   ApiOauthMicrosoftCallbackRoute: ApiOauthMicrosoftCallbackRoute,
   ApiOauthGoogleIndexRoute: ApiOauthGoogleIndexRoute,

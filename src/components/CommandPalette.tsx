@@ -31,7 +31,7 @@ export function CommandPalette({
   const { start, pause, running, mode, setMode } = useFocus();
   const [query, setQuery] = useState("");
   const [sel, setSel] = useState(0);
-  const inputRef = useRef(null);
+  const inputRef = useRef<HTMLInputElement>(null);
 
   const ITEMS: CmdItem[] = [
     // ── Jump to panels ──────────────────────────────────────

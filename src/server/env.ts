@@ -1,3 +1,4 @@
+import type { D1Database } from "@cloudflare/workers-types";
 // =============================================================================
 // Per-request env reader.
 //
@@ -48,6 +49,8 @@ export type AppEnv = {
   /** Cloudflare D1 binding. In dev we substitute an in-memory
    *  implementation so signup/login can be exercised end-to-end
    *  without wrangler. */
+  RESEND_API_KEY?: string
+  RESET_FROM?: string
   DB: D1Database
 }
 
@@ -105,7 +108,7 @@ function localEnvFromProcess(): AppEnv {
   // it in BOTH dev and prod. For local convenience, run
   //   echo "SESSION_SECRET=$(openssl rand -base64 48)" >> .dev.vars
   // before `vite dev`.
-  const sessionSecret = process.env.SESSION_SECRET
+  const sessionSecret = process.env['SESSION_SECRET']
   if (!sessionSecret) {
     throw new Error(
       'SESSION_SECRET is not set. Generate one with ' +

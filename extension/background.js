@@ -165,7 +165,7 @@ function normalizeBlockedHost(value) {
 function syncShield(state, reason = "unspecified") {
   const work = shieldSyncQueue
     .catch(() => {})
-    .then(() => syncShieldNow(state, reason));
+    .then(async () => syncShieldNow(await getState(), reason));
   shieldSyncQueue = work;
   return work;
 }
@@ -173,9 +173,9 @@ function syncShield(state, reason = "unspecified") {
 async function syncShieldNow(state, reason) {
   const blockDuringFocusOnly =
     state.settings?.blockDuringFocusOnly ?? state.blockDuringFocusOnly ?? false;
-  const shouldBlock = blockDuringFocusOnly
-    ? state.running && state.mode === "focus"
-    : true;
+  const shouldBlock = activeIdentity.mode !== "anonymous" && (blockDuringFocusOnly
+    ? state.running && state.mode === "focus" && state.endsAt > Date.now()
+    : true);
 
   const existing = await chrome.declarativeNetRequest.getDynamicRules();
   // Dynamic rules belong to the whole extension. Keep shield rules in their
@@ -200,16 +200,28 @@ async function syncShieldNow(state, reason) {
     .map((site) => ({ ...site, host: normalizeBlockedHost(site.host) }))
     .filter((site) => site.host);
 
+  candidates.sort((a,b) => Number(Boolean(b.strict)) - Number(Boolean(a.strict)));
+  const version = JSON.stringify([currentAppStateKey(), state.mode, state.running, state.endsAt, blockDuringFocusOnly, candidates]);
+  const { shieldVersion } = await chrome.storage.session.get("shieldVersion");
+  const changed = shieldVersion !== version;
+  if (changed) {
+    const exceptions = await chrome.declarativeNetRequest.getSessionRules();
+    const ids = exceptions.filter(r => r.id >= SOFT_BYPASS_RULE_ID_START).map(r => r.id);
+    if (ids.length) await chrome.declarativeNetRequest.updateSessionRules({ removeRuleIds: ids });
+  }
+  if (blockDuringFocusOnly && shouldBlock) {
+    await chrome.alarms.create("shield-end", { when: state.endsAt });
+  }
   const addRules = shouldBlock
     ? candidates.map((site, index) => {
           return {
             id: SHIELD_RULE_ID_START + index,
-            priority: 1,
+            priority: site.strict ? 20 : 1,
             action: {
               type: "redirect",
               // Chrome's canonical redirect-to-extension-page form. The
               // blocked page fetches the matched rule's site/mode separately.
-              redirect: { extensionPath: "/blocked.html" },
+              redirect: { url: chrome.runtime.getURL("blocked.html?host=" + encodeURIComponent(site.host)) },
             },
             condition: {
               // Matches exact domain AND all subdomains automatically
@@ -225,6 +237,20 @@ async function syncShieldNow(state, reason) {
       removeRuleIds,
       addRules,
     });
+    if (changed && addRules.length) {
+      const tabs = await chrome.tabs.query({ url: ["https://*/*", "http://*/*"] });
+      await Promise.all(tabs.map(async tab => {
+        if (!tab.url || tab.pendingUrl || tab.id == null) return;
+        const name = new URL(tab.url).hostname;
+        const rule = addRules.find(r => matchesDomain(name, r.condition.requestDomains[0]));
+        if (!rule) return;
+        try {
+          const live = await chrome.tabs.get(tab.id);
+          if (live.url === tab.url && !live.pendingUrl) await chrome.tabs.update(tab.id, { url: rule.action.redirect.url });
+        } catch { /* Tab closed during the scan. */ }
+      }));
+    }
+    await chrome.storage.session.set({ shieldVersion: version });
   } catch (err) {
     console.error("[zhuoton/shield] rule sync failed");
     throw err;
@@ -249,7 +275,28 @@ async function stopTimer() {
   return setState({ running: false, endsAt: null, pausedRemaining });
 }
 
-async function grantSoftBypass(tabId, requestedHost) {
+function matchesDomain(name, domain) {
+  return name === domain || name.endsWith("." + domain);
+}
+
+async function blockedContext(sender) {
+  if (sender.frameId !== 0 || sender.tab?.id == null || !sender.url.startsWith(chrome.runtime.getURL("blocked.html?"))) throw new Error();
+  const host = new URL(sender.url).searchParams.get("host");
+  const state = await getState();
+  const sites = state.blocked.filter(b => b.enabled && host && matchesDomain(host, normalizeBlockedHost(b.host)));
+  if (!sites.some(b => normalizeBlockedHost(b.host) === host)) throw new Error();
+  const key = "wait:" + sender.tab.id;
+  const { shieldVersion } = await chrome.storage.session.get("shieldVersion");
+  return { key, host, strict: sites.some(b => b.strict), shieldVersion };
+}
+
+async function grantSoftBypass(sender) {
+  const tabId = sender.tab.id;
+  const ctx = await blockedContext(sender);
+  const wait = (await chrome.storage.session.get(ctx.key))[ctx.key];
+  if (ctx.strict || !wait || wait.host !== ctx.host || wait.version !== ctx.shieldVersion || Date.now() < wait.until) throw new Error();
+  await chrome.storage.session.remove(ctx.key);
+  const requestedHost = ctx.host;
   const host = normalizeBlockedHost(requestedHost);
   if (!host) throw new Error("Invalid blocked host for soft bypass.");
   const ruleId = SOFT_BYPASS_RULE_ID_START + tabId;
@@ -298,6 +345,7 @@ chrome.alarms.onAlarm.addListener(async (alarm) => {
     return;
   }
   const state = await getState();
+  if (!state.running || !state.endsAt || state.endsAt > Date.now()) return;
   const settings = state.settings || {};
   if (state.mode === "focus") {
     const key = new Date().toISOString().slice(0, 10);
@@ -447,39 +495,16 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       });
     }
     else if (msg.type === "GET_BLOCKED_PAGE_CONTEXT") {
-      const state = await getState();
-      const candidates = (state.blocked || [])
-        .filter((site) => site && site.enabled !== false)
-        .map((site) => ({ ...site, host: normalizeBlockedHost(site.host) }))
-        .filter((site) => site.host);
-      let matchedRuleId = null;
-      if (sender.tab?.id !== undefined) {
-        try {
-          const matches = await chrome.declarativeNetRequest.getMatchedRules({
-            tabId: sender.tab.id,
-          });
-          matchedRuleId = [...matches.rulesMatchedInfo]
-            .reverse()
-            .find((match) => match.rule.ruleId >= SHIELD_RULE_ID_START)
-            ?.rule.ruleId ?? null;
-        } catch (error) {
-          console.warn("[zhuoton/shield] could not read matched-rule context");
-        }
-      }
-      const index = matchedRuleId === null ? 0 : matchedRuleId - SHIELD_RULE_ID_START;
-      const site = candidates[index] || candidates[0] || null;
-      sendResponse({
-        host: site?.host ?? "This site",
-        strict: Boolean(site?.strict),
-        matchedRuleId,
-      });
+      const ctx = await blockedContext(sender);
+      await chrome.storage.session.set({ [ctx.key]: { host: ctx.host, version: ctx.shieldVersion, until: Date.now() + 20000 } });
+      sendResponse({ host: ctx.host, strict: ctx.strict });
     }
     else if (msg.type === "OPEN_SOFT_BYPASS") {
       if (sender.tab?.id === undefined) {
         sendResponse({ ok: false, error: "No browser tab available for bypass." });
       } else {
         try {
-          await grantSoftBypass(sender.tab.id, msg.host);
+          await grantSoftBypass(sender);
           sendResponse({ ok: true });
         } catch (error) {
           console.error("[zhuoton/shield] could not open soft bypass");

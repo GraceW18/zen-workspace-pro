@@ -1,3 +1,4 @@
+import type { D1Database } from "@cloudflare/workers-types";
 // =============================================================================
 // Cloudflare Workers entry point — SHAPE ONLY.
 //
@@ -106,7 +107,7 @@ function installRateLimitAdapter(env: CfEnv): void {
         const result = env.AUTH_RATELIMIT!.limit({ key: _key })
         return {
           ok: result.success,
-          retryAfterMs: result.success ? undefined : 60_000,
+          ...(result.success ? {} : { retryAfterMs: 60_000 }),
         }
       },
     })

@@ -265,15 +265,13 @@ export function SignInScreen({
 
         <div className="mt-7 flex items-center justify-between text-[11px] uppercase tracking-[0.16em] text-muted-foreground/70">
           <div className="flex gap-5">
-            <a href="#" className="hover:text-foreground">
+            <a href="/privacy" target="_blank" rel="noopener" className="hover:text-foreground">
               Privacy
             </a>
-            <a href="#" className="hover:text-foreground">
+            <a href="/terms" target="_blank" rel="noopener" className="hover:text-foreground">
               Terms
             </a>
-            <a href="#" className="hover:text-foreground">
-              Status
-            </a>
+
           </div>
         </div>
       </section>
@@ -507,7 +505,7 @@ export function SignInCard({ onGuest, onSignedIn }: SignInCardProps) {
             Keep me signed in
           </label>
           {mode === "sign-in" && (
-            <a href="#" className="text-destructive">
+            <a href="/recover" target="_blank" rel="noopener" className="text-destructive">
               Forgot password?
             </a>
           )}
@@ -559,7 +557,7 @@ export function SignInCard({ onGuest, onSignedIn }: SignInCardProps) {
         Or continue with
       </div>
 
-      <div className="grid grid-cols-2 gap-2">
+      <div className="grid gap-2">
         <OAuthButton
           label="Google"
           onClick={handleGoogleClick}
@@ -569,15 +567,7 @@ export function SignInCard({ onGuest, onSignedIn }: SignInCardProps) {
             </svg>
           }
         />
-        <OAuthButton
-          label="Microsoft"
-          onClick={() => setError("Microsoft sign-in is coming soon.")}
-          icon={
-            <svg viewBox="0 0 24 24" fill="currentColor" className="size-3.5">
-              <path d="M2 3h9v9H2zm11 0h9v9h-9zM2 14h9v9H2zm11 0h9v9h-9z" />
-            </svg>
-          }
-        />
+
       </div>
 
       <a

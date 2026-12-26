@@ -108,6 +108,7 @@ function pingExtension(
 // ── App domain types ──────────────────────────────────────────────────────────
 
 export type Todo = {
+  estimate: number;
   id: string;
   title: string;
   done: boolean;
@@ -404,7 +405,8 @@ const uid = () => Math.random().toString(36).slice(2, 10);
 
 export function FocusProvider({ children }: { children: ReactNode }) {
   const [appState, setAppState] = useState<AppState>(initialAppState);
-  const [appHydrated, setAppHydrated] = useState(false);
+  const [hydratedOwner, setHydratedOwner] = useState<string | null>(null);
+  const [timerReady, setTimerReady] = useState(false);
   const [timerState, setTimerStateLocal] = useState<TimerState>(TIMER_DEFAULTS);
   const [remaining, setRemaining] = useState<number>(initialAppState.settings.focusMinutes * 60);
   // activeTaskId is no longer a local useState — it lives on
@@ -427,6 +429,8 @@ export function FocusProvider({ children }: { children: ReactNode }) {
   // ── Auth state ─────────────────────────────────────────────────────────────
   const [authMode, setAuthMode] = useState<AuthMode>("checking");
   const [currentUser, setCurrentUser] = useState<AuthUser | null>(null);
+  const owner = authMode + ":" + (currentUser?.id ?? "");
+  const appHydrated = hydratedOwner === owner;
   const d1PushTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   // Server function hooks (must be at top level of the component)
@@ -555,7 +559,7 @@ export function FocusProvider({ children }: { children: ReactNode }) {
           }
           // Merge D1 activity history with local
           try {
-            const data = await pullFn({ kinds: ["activity"] });
+            const data = await pullFn({ data: { kinds: ["activity"] } });
             if (!cancelled && data.data["activity"]?.payload) {
               const remote = JSON.parse(
                 data.data["activity"].payload,
@@ -802,7 +806,7 @@ export function FocusProvider({ children }: { children: ReactNode }) {
         // and mark hydrated so the SignInScreen renders cleanly.
         if (!cancelled) {
           setAppState({ ...initialAppState });
-          setAppHydrated(true);
+          setHydratedOwner(owner);
         }
         return;
       }
@@ -821,7 +825,7 @@ export function FocusProvider({ children }: { children: ReactNode }) {
       } else {
         setAppState({ ...initialAppState });
       }
-      if (!cancelled) setAppHydrated(true);
+      if (!cancelled) setHydratedOwner(owner);
     })();
     return () => {
       cancelled = true;
@@ -846,12 +850,13 @@ export function FocusProvider({ children }: { children: ReactNode }) {
     // anonymous: no slot, no writes — handled by writeAppState's no-op.
   }, [appState, appHydrated, authMode, currentUser, schedulePushHistory]);
 
+  const shieldKey = JSON.stringify([owner, appState.blocked, appState.settings.blockDuringFocusOnly, timerState]);
   // The page runs in Chrome's MAIN world while the extension background owns
   // chrome.storage in its own world. Send the minimal shield/timer snapshot
   // through the content-script bridge whenever either side changes, so the
   // rules always reflect the list the person can see in this UI.
   useEffect(() => {
-    if (!appHydrated || authMode === "checking" || authMode === "anonymous") return;
+    if (!timerReady || !appHydrated || authMode === "checking" || authMode === "anonymous") return;
     notifyExtensionSyncShield({
       blocked: appState.blocked,
       blockDuringFocusOnly: appState.settings.blockDuringFocusOnly,
@@ -863,7 +868,7 @@ export function FocusProvider({ children }: { children: ReactNode }) {
         completedRounds: timerState.completedRounds,
       },
     });
-  }, [appState.blocked, appState.settings.blockDuringFocusOnly, appHydrated, authMode, timerState]);
+  }, [shieldKey, appHydrated, timerReady]);
 
   // ── Cross-surface subscription (extension ↔ webapp) ──────────────────────
   //
@@ -905,6 +910,7 @@ export function FocusProvider({ children }: { children: ReactNode }) {
       longMinutes: appState.settings.longMinutes,
     };
     readTimerState().then((ts) => {
+      setTimerReady(true);
       setTimerStateLocal(ts);
       setRemaining(computeRemaining(ts, settingsMinutes));
       if (ts.running) {
@@ -1080,7 +1086,9 @@ export function FocusProvider({ children }: { children: ReactNode }) {
         });
         // Wait for the background to install the matching DNR state. This
         // avoids a brief unblocked window immediately after starting focus.
-        await syncShieldForTimer(next);
+        if (!(await syncShieldForTimer(next)) && appState.blocked.some(site => site.enabled)) {
+          console.warn("[shield] Protection unconfirmed. Check the extension and reload.");
+        }
         setTimerStateLocal(next);
         if (timerState.mode === "focus") {
           sessionStartRef.current = Date.now();

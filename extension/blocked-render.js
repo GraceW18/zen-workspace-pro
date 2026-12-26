@@ -17,7 +17,7 @@ const COLORS = {
 
 const params = new URLSearchParams(location.search);
 let host = params.get("host") || "This site";
-let strict = params.get("strict") === "1";
+let strict = true;
 
 // ── Styles ────────────────────────────────────────────────────────────────────
 const style = document.createElement("style");
@@ -332,6 +332,7 @@ if (strict) {
     if (barEl) barEl.style.width = (fraction * 100) + "%";
 
     if (remaining <= 0) {
+      clearInterval(interval);
       const btn = document.getElementById("dismiss-btn");
       if (btn) {
         btn.disabled = false;
@@ -389,7 +390,7 @@ document.body.appendChild(card);
 // the displayed host still match the user's visible block list.
 try {
   chrome.runtime.sendMessage({ type: "GET_BLOCKED_PAGE_CONTEXT" }, (context) => {
-    if (!chrome.runtime.lastError && context) {
+    if (!chrome.runtime.lastError && context?.host) {
       host = context.host || host;
       strict = Boolean(context.strict);
     }
