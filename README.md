@@ -1,4 +1,4 @@
-# Zhuoton — focus companion for Chrome
+![Zhuoton — focus companion for Chrome](docs/zhuoton-banner.svg)
 
 A Chrome extension + web workspace for the things a Pomodoro app should
 do but rarely does well: a calm, tunable timer; a site shield that
