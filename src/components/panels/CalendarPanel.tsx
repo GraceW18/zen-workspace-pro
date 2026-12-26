@@ -6,7 +6,7 @@ import {
   connectGoogle,
   disconnectGoogle,
   fetchEventsForSelectedCalendars,
-  getSilentToken,
+  hasCalendarAccess,
   listCalendars,
   GoogleAuthError,
   updateTaskEvent,
@@ -103,7 +103,7 @@ export function CalendarPanel({ dense = false }: { dense?: boolean }) {
   // and a 401 recovery path — one function, one place that decides what
   // "stale but usable" (PRD §12.1's phrase, same principle applies here)
   // means for calendar data specifically.
-  const syncEvents = async (token: string) => {
+  const syncEvents = async () => {
     const calendars =
       googleRef.current?.selectedCalendars && googleRef.current.selectedCalendars.length > 0
         ? googleRef.current.selectedCalendars
@@ -114,7 +114,7 @@ export function CalendarPanel({ dense = false }: { dense?: boolean }) {
       // there's something to show immediately; PRD §8.2.1's calendar
       // picker for additional calendars is a settings-surface concern,
       // not something this fetch call should block on.
-      const list = await listCalendars(token);
+      const list = await listCalendars();
       const primary = list.find((c) => c.primary) ?? list[0];
       targets = primary ? [{ id: primary.id, label: primary.summary || "Calendar" }] : [];
       if (targets.length > 0) {
@@ -125,7 +125,7 @@ export function CalendarPanel({ dense = false }: { dense?: boolean }) {
         setIntegrations({ google: { ...(googleRef.current ?? { connected: true, status: "connected" }), selectedCalendars: targets } });
       }
     }
-    const fetched = await fetchEventsForSelectedCalendars(token, targets);
+    const fetched = await fetchEventsForSelectedCalendars(targets);
     setEvents(fetched);
     setIntegrations({ google: { ...(googleRef.current ?? { connected: true, status: "connected" }), status: "connected", lastSyncedAt: new Date().toISOString() } });
   };
@@ -134,7 +134,7 @@ export function CalendarPanel({ dense = false }: { dense?: boolean }) {
     setError(null);
     setBusy(true);
     try {
-      const { token, email, name } = await connectGoogle();
+      const { email, name } = await connectGoogle();
       // Set name+email up front, in a single state write, so the panel
       // never paints an intermediate "name only" or "email only" frame
       // between this call and the syncEvents completion below.
@@ -146,7 +146,7 @@ export function CalendarPanel({ dense = false }: { dense?: boolean }) {
           ...(name ? { name } : {}),
         },
       });
-      await syncEvents(token);
+      await syncEvents();
     } catch (e) {
       if (e instanceof GoogleAuthError && e.kind === "token-expired") {
         setIntegrations({ google: { ...(google ?? { connected: false, status: "disconnected" }), status: "expired" } });
@@ -173,12 +173,12 @@ export function CalendarPanel({ dense = false }: { dense?: boolean }) {
     if (!google?.connected || googleExpired) return;
     setBusy(true);
     try {
-      const token = await getSilentToken();
-      if (!token) {
+      const connected = await hasCalendarAccess();
+      if (!connected) {
         setIntegrations({ google: { ...google, status: "expired" } });
         return;
       }
-      await syncEvents(token);
+      await syncEvents();
     } catch (e) {
       if (e instanceof GoogleAuthError && e.kind === "token-expired") {
         setIntegrations({ google: { ...google, status: "expired" } });
@@ -432,9 +432,9 @@ export function CalendarPanel({ dense = false }: { dense?: boolean }) {
 
     try {
 
-      const token = await getSilentToken();
+      const connected = await hasCalendarAccess();
 
-      if (!token) {
+      if (!connected) {
 
         setEditError("Google session expired — reconnect from the Integrations panel.");
 
@@ -444,7 +444,6 @@ export function CalendarPanel({ dense = false }: { dense?: boolean }) {
 
       await updateTaskEvent(
 
-        token,
 
         todo.calendarEventCalendarId,
 
@@ -1159,9 +1158,7 @@ export function CalendarPanel({ dense = false }: { dense?: boolean }) {
 
             onClick={async () => {
 
-              const token = await getSilentToken();
-
-              if (token) await disconnectGoogle(token);
+              await disconnectGoogle();
 
               setIntegrations({ google: { connected: false, status: "disconnected" } });
 

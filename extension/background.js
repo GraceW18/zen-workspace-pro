@@ -130,7 +130,6 @@ async function setState(patch) {
     await chrome.storage.local.set({ timerState, [appKey]: appState });
   }
   await syncShield(next, "state-write");
-  await broadcastState(next);
   return next;
 }
 function minutesFor(state, mode) {
@@ -141,45 +140,6 @@ function minutesFor(state, mode) {
   if (mode === "focus") return settings.focusMinutes ?? 25;
   if (mode === "short") return settings.shortMinutes ?? 5;
   return settings.longMinutes ?? 20;
-}
-async function broadcastState(state) {
-  try {
-    const extId = chrome.runtime.id;
-    // APP_ORIGIN comes from config.js. Fall back to prod if the import
-    // ever fails (shouldn't, but defensive beats broken broadcasts).
-    const origin =
-      (typeof APP_ORIGIN !== "undefined" && APP_ORIGIN) ||
-      "https://zhuoton.app";
-    // Stamp the broadcast with the active identity so the receiving
-    // page can drop it if it has since re-keyed to a different user.
-    const targets = await chrome.tabs.query({
-      url: [
-        `${origin}/*`,
-        // Keep zhuoton.app reachable so the dev build still pushes
-        // state to the production app if a user happens to have it open.
-        "https://zhuoton.app/*",
-      ],
-    });
-    for (const tab of targets) {
-      if (!tab.id) continue;
-      try {
-        await chrome.tabs.sendMessage(tab.id, {
-          type: "STATE_CHANGED",
-          state,
-          source: "zhuoton-extension",
-          extId,
-          // The page can use this to drop stale updates after an
-          // identity transition (e.g. user A signs out and user B
-          // signs in before the page re-keys).
-          identity: { ...activeIdentity },
-        });
-      } catch {
-        // tab has no listener (different webapp surface) — ignore
-      }
-    }
-  } catch {
-    // tabs API not available (e.g. service worker startup race) — ignore
-  }
 }
 const SHIELD_RULE_ID_START = 10_000;
 const SOFT_BYPASS_RULE_ID_START = 30_000;
@@ -265,35 +225,12 @@ async function syncShieldNow(state, reason) {
       removeRuleIds,
       addRules,
     });
-    console.info("[zhuoton/shield] rules synced", {
-      reason,
-      blockDuringFocusOnly,
-      timer: { running: Boolean(state.running), mode: state.mode },
-      requestedSites: Array.isArray(state.blocked) ? state.blocked.length : 0,
-      installedRules: addRules.map((rule) => rule.condition.requestDomains[0]),
-    });
   } catch (err) {
-    console.error("[zhuoton/shield] rule sync failed", {
-      reason,
-      blockDuringFocusOnly,
-      shouldBlock,
-      candidates,
-      error: err instanceof Error ? err.message : String(err),
-    });
+    console.error("[zhuoton/shield] rule sync failed");
+    throw err;
   }
 }
 
-// Available for unpacked extensions when declarativeNetRequestFeedback is
-// enabled. This proves that Chrome matched the navigation to a shield rule,
-// separating a matching failure from a blocked-page rendering issue.
-chrome.declarativeNetRequest.onRuleMatchedDebug?.addListener((match) => {
-  if (match.rule.ruleId < SHIELD_RULE_ID_START) return;
-  console.info("[zhuoton/shield] navigation matched shield rule", {
-    ruleId: match.rule.ruleId,
-    tabId: match.request.tabId,
-    url: match.request.url,
-  });
-});
 async function startTimer(mode) {
   const state = await getState();
   const m = mode || state.mode;
@@ -333,7 +270,6 @@ async function grantSoftBypass(tabId, requestedHost) {
     when: Date.now() + SOFT_BYPASS_MS,
   });
   await chrome.tabs.update(tabId, { url: `https://${host}` });
-  console.info("[zhuoton/shield] granted temporary soft bypass", { tabId, host });
 }
 
 chrome.alarms.onAlarm.addListener(async (alarm) => {
@@ -351,7 +287,6 @@ chrome.alarms.onAlarm.addListener(async (alarm) => {
       await chrome.declarativeNetRequest.updateSessionRules({
         removeRuleIds: [SOFT_BYPASS_RULE_ID_START + tabId],
       });
-      console.info("[zhuoton/shield] soft bypass expired", { tabId });
     }
     return;
   }
@@ -381,62 +316,8 @@ chrome.alarms.onAlarm.addListener(async (alarm) => {
     message: "Interval finished.",
   });
 });
-// OAuth relay — the only place in the extension that has access to
-// chrome.identity. The webapp page can't call it directly (not in the
-// extension's origin, not in the content-script API surface), so the
-// content script (webapp-bridge.js) forwards these messages here and we
-// perform the actual getAuthToken / removeCachedAuthToken calls.
-//
-// `interactive: true` is what pops the Google consent screen. We keep
-// the channel open (return true below) so the async identity callback
-// can call sendResponse once Google finishes — otherwise the page-side
-// promise would never resolve.
-function handleConnectGoogle(sendResponse) {
-  try {
-    chrome.identity.getAuthToken({ interactive: true }, (token) => {
-      if (chrome.runtime.lastError || !token) {
-        sendResponse({
-          ok: false,
-          error: chrome.runtime.lastError?.message ?? "No token returned.",
-        });
-        return;
-      }
-      sendResponse({ ok: true, token });
-    });
-  } catch (e) {
-    // Defensive: some Chrome versions throw synchronously if the
-    // oauth2 client_id is misconfigured (e.g. created as "Web
-    // application" instead of "Chrome extension"). Surface that as
-    // a clean error rather than a service-worker crash.
-    sendResponse({ ok: false, error: e instanceof Error ? e.message : String(e) });
-  }
-}
-function handleGetSilentToken(sendResponse) {
-  chrome.identity.getAuthToken({ interactive: false }, (token) => {
-    if (chrome.runtime.lastError || !token) {
-      sendResponse({ ok: false });
-      return;
-    }
-    sendResponse({ ok: true, token });
-  });
-}
-function handleDisconnectGoogle(token, sendResponse) {
-  if (!token) {
-    sendResponse({ ok: true });
-    return;
-  }
-  chrome.identity.removeCachedAuthToken({ token }, () => {
-    // Best-effort revoke with Google. We don't block on this — the goal
-    // is "the extension forgets the token", which is already done by
-    // removeCachedAuthToken. If the revoke call fails (offline, etc.),
-    // the cached grant will still expire on its own server-side.
-    fetch(
-      `https://oauth2.googleapis.com/revoke?token=${encodeURIComponent(token)}`,
-      { method: "POST" },
-    ).catch(() => {});
-    sendResponse({ ok: true });
-  });
-}
+// Calendar operations are defined in the worker. Never relay bearer tokens.
+importScripts("calendar.js");
 // Clears EVERY cached OAuth token Chrome is holding for this extension
 // (not just one token value). Unlike handleDisconnectGoogle, this does
 // NOT call Google's /revoke endpoint — the grant stays alive server-side,
@@ -472,11 +353,6 @@ async function handleAuthChanged(payload) {
   // write that may never happen in an already-hydrated account.
   const state = await getState();
   await syncShield(state, `identity-change:${currentAppStateKey()}`);
-  console.info("[zhuoton/shield] identity applied", {
-    identity: { ...activeIdentity },
-    appStateKey: currentAppStateKey(),
-    blockedHosts: (state.blocked || []).map((site) => site.host),
-  });
   return { ok: true, identity: next };
 }
 function normalizeIdentity(payload) {
@@ -497,6 +373,10 @@ function normalizeIdentity(payload) {
   return { mode: "anonymous", userId: null };
 }
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
+  if (sender.id !== chrome.runtime.id) return false;
+  const fromApp = sender.origin === APP_ORIGIN && sender.url?.startsWith(APP_ORIGIN + "/");
+  const fromExtension = sender.url?.startsWith(chrome.runtime.getURL(""));
+  if (!fromExtension && !(fromApp && ["CALENDAR", "AUTH_CHANGED", "SYNC_SHIELD", "CLEAR_IDENTITY_CACHE"].includes(msg?.type))) return false;
   (async () => {
     // Always resolve identity first. On a fresh SW start (after termination)
     // activeIdentity is GUEST until storage resolves — any message that
@@ -516,17 +396,8 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     else if (msg.type === "AUTH_CHANGED") {
       sendResponse(await handleAuthChanged(msg));
     }
-    else if (msg.type === "CONNECT_GOOGLE") {
-      handleConnectGoogle(sendResponse);
-      return; // async — keep channel open via the outer `return true`
-    }
-    else if (msg.type === "GET_SILENT_TOKEN") {
-      handleGetSilentToken(sendResponse);
-      return;
-    }
-    else if (msg.type === "DISCONNECT_GOOGLE") {
-      handleDisconnectGoogle(msg.token, sendResponse);
-      return;
+    else if (msg.type === "CALENDAR") {
+      sendResponse(await calendarRequest(msg.operation, msg.args));
     }
     else if (msg.type === "CLEAR_IDENTITY_CACHE") {
       handleClearIdentityCache(sendResponse);
@@ -554,11 +425,6 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
           completedRounds: Number.isFinite(snapshot.timer.completedRounds)
             ? snapshot.timer.completedRounds
             : 0,
-        });
-        console.info("[zhuoton/shield] received page shield snapshot", {
-          appStateKey: currentAppStateKey(),
-          blockedHosts: snapshot.blocked.map((site) => site?.host),
-          timer: snapshot.timer,
         });
       } else {
         state = await getState();
@@ -597,7 +463,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
             .find((match) => match.rule.ruleId >= SHIELD_RULE_ID_START)
             ?.rule.ruleId ?? null;
         } catch (error) {
-          console.warn("[zhuoton/shield] could not read matched-rule context", error);
+          console.warn("[zhuoton/shield] could not read matched-rule context");
         }
       }
       const index = matchedRuleId === null ? 0 : matchedRuleId - SHIELD_RULE_ID_START;
@@ -616,7 +482,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
           await grantSoftBypass(sender.tab.id, msg.host);
           sendResponse({ ok: true });
         } catch (error) {
-          console.error("[zhuoton/shield] could not open soft bypass", error);
+          console.error("[zhuoton/shield] could not open soft bypass");
           sendResponse({ ok: false, error: error instanceof Error ? error.message : String(error) });
         }
       }
@@ -634,7 +500,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       }
     }
     else sendResponse(null);
-  })();
+  })().catch(() => sendResponse({ ok: false, error: "Extension request failed." }));
   return true; // keep the message channel open for async sendResponse
 });
 // ── Shield re-sync on storage change ─────────────────────────────────────────
@@ -660,7 +526,7 @@ chrome.storage.onChanged.addListener((changes, area) => {
   identityReady
     .then(() => getState())
     .then((state) => syncShield(state, `storage-change:${shieldKeys.join(",")}`))
-    .catch((error) => console.error("[zhuoton/shield] storage-triggered sync failed", error));
+    .catch((error) => console.error("[zhuoton/shield] storage-triggered sync failed"));
 });
 
 // ── Startup shield arm ────────────────────────────────────────────────────────
@@ -725,15 +591,7 @@ async function syncCalendarInBackground() {
     // itself is the expiry signal, so we mark status="expired" in
     // storage and let the page's useFocus + onChanged listener pick
     // it up and show the "Reconnect" affordance.
-    const token = await new Promise((resolve) => {
-      chrome.identity.getAuthToken({ interactive: false }, (result) => {
-        if (chrome.runtime.lastError || !result) {
-          resolve(null);
-          return;
-        }
-        resolve(typeof result === "string" ? result : result.token);
-      });
-    });
+    const token = await calendarToken(false);
     if (!token) {
       if (google.status !== "expired") {
         await chrome.storage.local.set({

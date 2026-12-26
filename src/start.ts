@@ -21,31 +21,11 @@
 //      policy can be added here.
 // =============================================================================
 
-import { createStart, createMiddleware } from '@tanstack/react-start'
+import { createStart } from '@tanstack/react-start'
 import { csrfRequestMiddleware } from './server/csrf'
 
-/**
- * Per-request structured logger. We log method, URL, and a
- * truncated User-Agent. We do NOT log cookie values or
- * Authorization headers — both are sensitive, both are easy
- * to leak via a misconfigured log shipper.
- */
-const requestLogger = createMiddleware().server(async ({ next, request }) => {
-  const ua = request.headers.get('user-agent') ?? ''
-  console.log(
-    JSON.stringify({
-      level: 'info',
-      msg: 'request',
-      method: request.method,
-      url: request.url,
-      ua: ua.slice(0, 200),
-    }),
-  )
-  return next()
-})
-
 export const startInstance = createStart(() => ({
-  requestMiddleware: [requestLogger, csrfRequestMiddleware],
+  requestMiddleware: [csrfRequestMiddleware],
   // functionMiddleware intentionally empty — we attach
   // authMiddleware / requireAuthMiddleware per server function
   // so the security boundary is visible at the call site.

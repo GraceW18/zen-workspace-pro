@@ -52,10 +52,7 @@ export const Route = createFileRoute('/api/oauth/google/callback')({
         try {
           result = await handleGoogleOAuthCallback(parsed.data)
         } catch (e) {
-          console.error(
-            '[oauth/google/callback] unhandled error:',
-            e instanceof Error ? (e.stack ?? e.message) : String(e),
-          )
+          console.error('[oauth/google/callback] sign-in failed')
           return htmlResponse(
             500,
             oauthErrorPage(

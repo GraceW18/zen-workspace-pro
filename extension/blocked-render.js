@@ -367,9 +367,7 @@ if (strict) {
           if (chrome.runtime.lastError || !result?.ok) {
             dismissed = false;
             btn.disabled = false;
-            console.error("[zhuoton/shield] soft bypass failed", {
-              error: chrome.runtime.lastError?.message || result?.error,
-            });
+            console.error("[zhuoton/shield] soft bypass failed");
           }
         });
       });
@@ -394,7 +392,6 @@ try {
     if (!chrome.runtime.lastError && context) {
       host = context.host || host;
       strict = Boolean(context.strict);
-      console.info("[zhuoton/shield] rendering blocked page", context);
     }
     renderBlockedPage();
   });

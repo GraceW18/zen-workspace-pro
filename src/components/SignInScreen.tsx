@@ -367,36 +367,19 @@ export function SignInCard({ onGuest, onSignedIn }: SignInCardProps) {
   // `source: "zhuoton-extension"`, and the worst a malicious
   // sender can do is trigger a reload — harmless.
   useEffect(() => {
-    // [DEBUG] instrumented so we can see whether the listener is
-    // actually being attached and whether it receives the message.
-    // Remove the console.logs once the reload is working.
-    // eslint-disable-next-line no-console
-    console.log("[OAUTH_LISTENER] effect setup, isFramed =", isFramed);
     if (!isFramed) return;
     const onMessage = (e: MessageEvent) => {
-      // eslint-disable-next-line no-console
-      console.log(
-        "[OAUTH_LISTENER] message received:",
-        e.data,
-        "origin =",
-        e.origin,
-      );
+      if (e.source !== window.parent || !e.origin.startsWith("chrome-extension://")) return;
       const data = e.data as { source?: string; type?: string } | null;
       if (!data || data.source !== "zhuoton-extension") {
-        // eslint-disable-next-line no-console
-        console.log("[OAUTH_LISTENER] bail: bad source", data?.source);
         return;
       }
       if (data.type === "OAUTH_FINISHED") {
-        // eslint-disable-next-line no-console
-        console.log("[OAUTH_LISTENER] calling window.location.reload()");
         window.location.reload();
       }
     };
     window.addEventListener("message", onMessage);
     return () => {
-      // eslint-disable-next-line no-console
-      console.log("[OAUTH_LISTENER] cleanup");
       window.removeEventListener("message", onMessage);
     };
   }, [isFramed]);

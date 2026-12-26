@@ -198,7 +198,7 @@ export function hasChromeStorage(): boolean {
 
 let _didLog = false;
 export function logStorageDiagnostic(): void {
-  if (_didLog) return;
+  if (!import.meta.env.DEV || _didLog) return;
   _didLog = true;
   const hasChromeApi = typeof globalThis.chrome !== "undefined";
   const hasStorageApi = hasChromeApi && typeof chrome.storage !== "undefined";
@@ -264,7 +264,7 @@ export async function writeAppState(
   patch: Partial<AppState>,
 ): Promise<AppState | null> {
   if (identity.kind === "anon") {
-    if (typeof console !== "undefined") {
+    if (import.meta.env.DEV && typeof console !== "undefined") {
       console.warn(
         "[zhuoton/app-store] writeAppState called with identity.kind=anon; ignored.",
         { keys: Object.keys(patch) },

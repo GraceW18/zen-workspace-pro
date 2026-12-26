@@ -395,7 +395,6 @@ export const requestPasswordReset = createServerFn({ method: 'POST' })
     // client build. The dynamic imports only resolve at
     // handler-execution time (server-side) so the client
     // never sees the paths.
-    const { newPasswordResetToken } = await import('./crypto-helpers.server')
     const { verifyPasswordHash } = await import('./password.server')
 
     await rateLimitOrThrow({
@@ -412,38 +411,7 @@ export const requestPasswordReset = createServerFn({ method: 'POST' })
 
     const user = await findUserByEmail(data.email)
     if (user) {
-      // 32 bytes random, base64url. The token is what we send
-      // in the email; the SHA-256 is what we store so a DB
-      // leak doesn't yield valid reset links.
-      const { raw: rawToken, hash: tokenHash } = newPasswordResetToken()
-      // We piggyback on user_data's `kind` enum? No ΓÇö reset
-      // tokens are a different table. We use a small
-      // dedicated table; for the auth slice we'll just write
-      // to a Cloudflare KV in the email worker. For the MVP
-      // we surface the token via the server log (dev) or a
-      // webhook (prod) so the email worker can pick it up.
-      //
-      // We don't actually have a `password_resets` table in
-      // 0001_init.sql ΓÇö adding it is a follow-up. For now we
-      // emit a structured log line; the email worker tails
-      // the log and dispatches. (The PRD says "separate
-      // email worker", and this hook is the seam.)
-      const env = getAppEnv()
-      console.log(
-        JSON.stringify({
-          at: 'auth.passwordReset.request',
-          env: env.APP_ORIGIN,
-          userId: user.id,
-          email: user.email,
-          tokenHash,
-          // DEV-ONLY: surface the raw token in dev so the
-          // operator can click the link. Strip this in prod
-          // by setting NODE_ENV=production.
-          ...(env.APP_ORIGIN.startsWith('http://localhost')
-            ? { devToken: rawToken }
-            : {}),
-        }),
-      )
+      // Reset delivery is pending. Never emit reset credentials into logs.
     } else {
       // No user. Burn a similar amount of CPU to keep the
       // timing flat. We do a single scrypt compare with the

@@ -4,5 +4,5 @@ export function reportLovableError(
   _context: Record<string, unknown> = {},
 ): void {
   if (typeof window === "undefined") return;
-  console.error("[Zhuoton] Unhandled error:", error);
+  console.error("[Zhuoton] Unhandled error");
 }

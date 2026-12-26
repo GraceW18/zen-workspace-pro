@@ -3,7 +3,7 @@ import { Archive, ArchiveRestore, CalendarPlus, Check, ChevronDown, ChevronRight
 import { archivedTagsOrdered, liveTags, useFocus } from "@/lib/focus-store";
 import { cn } from "@/lib/utils";
 import { InlineNumber } from "@/components/ui/inline-number";
-import { syncTasksToGoogleCalendar, listCalendars, getSilentToken, GoogleAuthError, updateTaskEvent } from "@/lib/google-calendar";
+import { syncTasksToGoogleCalendar, listCalendars, hasCalendarAccess, GoogleAuthError, updateTaskEvent } from "@/lib/google-calendar";
 
 const SOURCE_LABEL: Record<string, string> = {
   local: "Local",
@@ -139,10 +139,9 @@ export function TasksPanel({ dense = false }: { dense?: boolean }) {
         Math.max(5, task.estimate * newFocusMinutes) * 60_000,
     ).toISOString();
     try {
-      const token = await getSilentToken();
-      if (!token) return;
+      const connected = await hasCalendarAccess();
+      if (!connected) return;
       await updateTaskEvent(
-        token,
         task.calendarEventCalendarId,
         task.calendarEventId,
         { end: newEnd },
@@ -177,10 +176,10 @@ export function TasksPanel({ dense = false }: { dense?: boolean }) {
   };
   const ensureCalendarList = async () => {
     if (calendars.length > 0) return;
-    const token = await getSilentToken().catch(() => null);
-    if (!token) return;
+    const connected = await hasCalendarAccess().catch(() => null);
+    if (!connected) return;
     try {
-      const list = await listCalendars(token);
+      const list = await listCalendars();
       // listCalendars returns a wider type than the picker
       // needs; narrow to the two fields the <select> uses.
       const slim = list.map((c) => ({ id: c.id, label: c.summary }));
@@ -201,13 +200,12 @@ export function TasksPanel({ dense = false }: { dense?: boolean }) {
     setSyncError(null);
     setSyncResult(null);
     try {
-      const token = await getSilentToken();
-      if (!token) {
+      const connected = await hasCalendarAccess();
+      if (!connected) {
         setSyncError("Connect Google Calendar in the Integrations panel first.");
         return;
       }
       const results = await syncTasksToGoogleCalendar(
-        token,
         targetCalendar,
         syncableTasks.map((t) => ({
           id: t.id,

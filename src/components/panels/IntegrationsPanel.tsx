@@ -2,7 +2,7 @@ import { useState } from "react";
 import { AlertTriangle, Check, CalendarDays, Loader2 } from "lucide-react";
 import { useFocus } from "@/lib/focus-store";
 import { cn } from "@/lib/utils";
-import { connectGoogle, disconnectGoogle, getSilentToken, GoogleAuthError } from "@/lib/google-calendar";
+import { connectGoogle, disconnectGoogle, GoogleAuthError } from "@/lib/google-calendar";
 
 export function IntegrationsPanel() {
   const { state, setIntegrations } = useFocus();
@@ -18,8 +18,7 @@ export function IntegrationsPanel() {
     if (google.connected && !googleExpired) {
       setGoogleBusy(true);
       try {
-        const token = await getSilentToken();
-        if (token) await disconnectGoogle(token);
+        await disconnectGoogle();
       } finally {
         setGoogleBusy(false);
         setIntegrations({ google: { connected: false, status: "disconnected" } });
